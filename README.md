@@ -69,7 +69,7 @@ make seed-demo DB_URL="$DB_URL"
 make dev-back DB_URL="$DB_URL" ELEVAGE_DEMO=true
 ```
 
-Dans un autre terminal :
+Dans un autre terminal (Node.js 22.12 ou version supérieure) :
 
 ```bash
 cd elevage-app/frontend
