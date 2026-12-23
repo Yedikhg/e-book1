@@ -39,7 +39,7 @@ func (s *ClientStore) Lister(ctx context.Context) ([]Client, error) {
 
 func (s *ClientStore) Creer(ctx context.Context, nom, telephone string) (int64, error) {
 	var id int64
-	err := s.db.db.QueryRowContext(ctx,
+	err := s.db.writer(ctx).QueryRowContext(ctx,
 		`INSERT INTO clients (nom, telephone) VALUES ($1, $2) RETURNING id`,
 		nom, telephone,
 	).Scan(&id)

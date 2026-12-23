@@ -29,6 +29,18 @@ func main() {
 		os.Exit(1)
 	}
 	defer db.Close()
+	if os.Getenv("ELEVAGE_DEMO") == "true" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := db.VerifyDemo(ctx)
+		cancel()
+		if err != nil {
+			logger.Error("refusing public demo database", "err", err)
+			os.Exit(1)
+		}
+	} else if len(os.Getenv("ELEVAGE_ACCESS_TOKEN")) < 32 {
+		logger.Error("ELEVAGE_ACCESS_TOKEN with at least 32 characters required")
+		os.Exit(1)
+	}
 
 	svc := service.New(db)
 	handler := apphttp.New(svc, logger)

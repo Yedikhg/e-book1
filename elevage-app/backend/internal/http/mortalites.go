@@ -25,7 +25,7 @@ func (h *Handler) enregistrerMortalite(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.svc.EnregistrerMortalite(r.Context(), arrivageID, req.Nombre, userID); err != nil {
-		erreurJSON(w, codeErreurService(err), err.Error())
+		h.erreurService(w, err)
 		return
 	}
 	repondreJSON(w, http.StatusCreated, map[string]string{"statut": "enregistré"})

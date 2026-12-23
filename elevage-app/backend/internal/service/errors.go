@@ -3,6 +3,11 @@ package service
 import "errors"
 
 var (
+	ErrReferenceInvalide        = errors.New("référence client ou propriétaire invalide")
+	ErrDateInvalide             = errors.New("date future non autorisée")
+	ErrPrixInvalide             = errors.New("prix invalide")
+	ErrModePaiementInvalide     = errors.New("mode de paiement invalide")
+	ErrCorrectionVente          = errors.New("annulation de vente non autorisée sans procédure de remboursement")
 	ErrNombreInvalide           = errors.New("le nombre doit être supérieur à zéro")
 	ErrArrivageInconnu          = errors.New("arrivage introuvable")
 	ErrPlusDeMortsQueDeVivantes = errors.New("le nombre de morts dépasse l'effectif vivant")

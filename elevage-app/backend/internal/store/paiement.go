@@ -7,12 +7,13 @@ import (
 )
 
 type NouveauPaiement struct {
-	VenteID    int64
-	MontantCts int64
-	RecuLe     time.Time
-	Statut     string
-	Reference  string
-	SaisiPar   int64
+	VenteID      int64
+	MontantCts   int64
+	RecuLe       time.Time
+	Statut       string
+	Reference    string
+	SaisiPar     int64
+	ModePaiement string
 }
 
 type PaiementStore struct {
@@ -30,10 +31,10 @@ func (s *PaiementStore) Creer(ctx context.Context, tx *sql.Tx, p NouveauPaiement
 	}
 	var id int64
 	err := tx.QueryRowContext(ctx, `
-		INSERT INTO paiements (vente_id, montant_cts, recu_le, statut, reference, saisi_par)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO paiements (vente_id, montant_cts, recu_le, statut, reference, saisi_par, mode_paiement)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING id`,
-		p.VenteID, p.MontantCts, p.RecuLe, statut, p.Reference, p.SaisiPar,
+		p.VenteID, p.MontantCts, p.RecuLe, statut, p.Reference, p.SaisiPar, p.ModePaiement,
 	).Scan(&id)
 	return id, err
 }

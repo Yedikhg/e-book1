@@ -8,9 +8,9 @@ import (
 )
 
 type Utilisateur struct {
-	ID      int64
-	Nom     string
-	CreeLe  time.Time
+	ID     int64
+	Nom    string
+	CreeLe time.Time
 }
 
 type UtilisateurStore struct {
@@ -23,7 +23,7 @@ func NewUtilisateurStore(db *DB) *UtilisateurStore {
 
 func (s *UtilisateurStore) ParID(ctx context.Context, id int64) (*Utilisateur, error) {
 	var u Utilisateur
-	err := s.db.db.QueryRowContext(ctx,
+	err := s.db.writer(ctx).QueryRowContext(ctx,
 		`SELECT id, nom, cree_le FROM utilisateurs WHERE id = $1`, id,
 	).Scan(&u.ID, &u.Nom, &u.CreeLe)
 	if err == sql.ErrNoRows {
@@ -37,7 +37,7 @@ func (s *UtilisateurStore) ParID(ctx context.Context, id int64) (*Utilisateur, e
 
 func (s *UtilisateurStore) PinHash(ctx context.Context, id int64) (string, error) {
 	var hash string
-	err := s.db.db.QueryRowContext(ctx,
+	err := s.db.writer(ctx).QueryRowContext(ctx,
 		`SELECT pin_hash FROM utilisateurs WHERE id = $1`, id).Scan(&hash)
 	if err == sql.ErrNoRows {
 		return "", fmt.Errorf("utilisateur %d introuvable", id)
@@ -63,7 +63,7 @@ func (s *UtilisateurStore) Lister(ctx context.Context) ([]Utilisateur, error) {
 }
 
 func (s *UtilisateurStore) ChangerPIN(ctx context.Context, id int64, nouveauHash string) error {
-	res, err := s.db.db.ExecContext(ctx,
+	res, err := s.db.writer(ctx).ExecContext(ctx,
 		`UPDATE utilisateurs SET pin_hash = $1 WHERE id = $2`, nouveauHash, id)
 	if err != nil {
 		return err
@@ -77,7 +77,7 @@ func (s *UtilisateurStore) ChangerPIN(ctx context.Context, id int64, nouveauHash
 
 func (s *UtilisateurStore) Creer(ctx context.Context, nom, pinHash string) (int64, error) {
 	var id int64
-	err := s.db.db.QueryRowContext(ctx,
+	err := s.db.writer(ctx).QueryRowContext(ctx,
 		`INSERT INTO utilisateurs (nom, pin_hash) VALUES ($1, $2) RETURNING id`,
 		nom, pinHash,
 	).Scan(&id)

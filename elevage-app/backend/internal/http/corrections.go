@@ -31,7 +31,7 @@ func (h *Handler) annulerMouvement(w http.ResponseWriter, r *http.Request) {
 		MouvementID:    req.MouvementID,
 		ParUtilisateur: userID,
 	}); err != nil {
-		erreurJSON(w, codeErreurService(err), err.Error())
+		h.erreurService(w, err)
 		return
 	}
 	repondreJSON(w, http.StatusOK, map[string]string{"statut": "annulé"})

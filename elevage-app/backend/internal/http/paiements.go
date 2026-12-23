@@ -48,9 +48,10 @@ func (h *Handler) enregistrerPaiement(w http.ResponseWriter, r *http.Request) {
 		RecuLe:         recuLe,
 		Reference:      req.Reference,
 		ParUtilisateur: userID,
+		ModePaiement:   req.ModePaiement,
 	})
 	if err != nil {
-		erreurJSON(w, codeErreurService(err), err.Error())
+		h.erreurService(w, err)
 		return
 	}
 	repondreJSON(w, http.StatusCreated, map[string]int64{"paiement_id": paiementID})

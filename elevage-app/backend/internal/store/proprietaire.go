@@ -38,7 +38,7 @@ func (s *ProprietaireStore) Lister(ctx context.Context) ([]Proprietaire, error) 
 
 func (s *ProprietaireStore) Creer(ctx context.Context, nom string) (int64, error) {
 	var id int64
-	err := s.db.db.QueryRowContext(ctx,
+	err := s.db.writer(ctx).QueryRowContext(ctx,
 		`INSERT INTO proprietaires (nom) VALUES ($1) RETURNING id`, nom,
 	).Scan(&id)
 	return id, err

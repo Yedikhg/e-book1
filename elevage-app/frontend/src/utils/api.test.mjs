@@ -76,3 +76,49 @@ test('invalid queue storage is handled as an empty queue', async () => {
   localStorage.setItem(queueKey, '{}')
   assert.deepEqual(await synchroniser(), { synchronise: 0, echecs: 0 })
 })
+
+test('offline replay uses same idempotency key as first send', async () => {
+  const { post } = await import('./api.js')
+  const keys = []
+  globalThis.fetch = async (_path, options) => {
+    keys.push(options.headers['Idempotency-Key'])
+    if (keys.length === 1) throw new Error('connection lost after commit')
+    return { ok: true }
+  }
+  await post('/arrivages/1/ventes', { nombre: 1 })
+  await synchroniser()
+  assert.ok(keys[0])
+  assert.equal(keys[0], keys[1])
+})
+
+test('online listener replays pending requests when connection returns', async () => {
+  const api = await import('./api.js')
+  const events = new EventTarget()
+  queue([{ id: 'a', chemin: '/arrivages', corps: {} }])
+  globalThis.fetch = async () => ({ ok: true })
+  const unsub = api.activerSynchronisation(events)
+  events.dispatchEvent(new Event('online'))
+  await api.synchroniser()
+  assert.deepEqual(lireFileAttente(), [])
+  unsub()
+})
+
+test('private requests require the access token and never persist client data or mutations offline', async () => {
+  const api = await import('./api.js')
+  api.configurerAccesPrive('local-audit-token')
+  try {
+    let authorization
+    globalThis.fetch = async (_path, options) => {
+      authorization = options.headers.Authorization
+      return { ok:true, json: async () => [{ nom: 'private-data' }] }
+    }
+    await api.get('/clients')
+    assert.equal(authorization,'Bearer local-audit-token')
+    assert.equal(localStorage.getItem('elevage_cache'),null)
+    globalThis.fetch = async () => { throw new Error('offline') }
+    assert.ok((await api.post('/clients', { nom: 'do not persist' })).erreur)
+    assert.deepEqual(api.lireFileAttente(),[])
+  } finally {
+    api.configurerAccesPrive(null)
+  }
+})

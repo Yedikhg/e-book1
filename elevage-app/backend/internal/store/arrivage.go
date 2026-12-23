@@ -8,13 +8,13 @@ import (
 )
 
 type Arrivage struct {
-	ID               int64     `json:"id"`
-	RecuLe           time.Time `json:"recu_le"`
-	EffectifInitial  int       `json:"effectif_initial"`
-	Vivantes         int       `json:"vivantes"`
-	PrixUnitaireCts  int64     `json:"prix_unitaire_cts"`
-	Notes            string    `json:"notes"`
-	CreeLe           time.Time `json:"cree_le"`
+	ID              int64     `json:"id"`
+	RecuLe          time.Time `json:"recu_le"`
+	EffectifInitial int       `json:"effectif_initial"`
+	Vivantes        int       `json:"vivantes"`
+	PrixUnitaireCts int64     `json:"prix_unitaire_cts"`
+	Notes           string    `json:"notes"`
+	CreeLe          time.Time `json:"cree_le"`
 }
 
 type Part struct {
@@ -99,22 +99,25 @@ func (s *ArrivageStore) ListerActifs(ctx context.Context) ([]Arrivage, error) {
 }
 
 func (s *ArrivageStore) Exister(ctx context.Context, tx *sql.Tx, id int64) (bool, error) {
-	var exists bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM arrivages WHERE id = $1)`, id).Scan(&exists)
-	return exists, err
+	var found int64
+	err := tx.QueryRowContext(ctx, `SELECT id FROM arrivages WHERE id=$1 FOR UPDATE`, id).Scan(&found)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 type EtatArrivage struct {
-	ArrivageID      int64
-	RecuLe          time.Time
-	EffectifInitial int
-	Vivantes        int
-	Mortalites      int
-	CoutTotalCts    int64
+	ArrivageID       int64
+	RecuLe           time.Time
+	EffectifInitial  int
+	Vivantes         int
+	Mortalites       int
+	CoutTotalCts     int64
 	ValeurParBeteCts int64
-	Parts           []PartEtat
-	DerniersMovts   []MouvementResume
-	VentesCredit    []VenteCredit
+	Parts            []PartEtat
+	DerniersMovts    []MouvementResume
+	VentesCredit     []VenteCredit
 }
 
 type PartEtat struct {
@@ -125,17 +128,17 @@ type PartEtat struct {
 }
 
 type MouvementResume struct {
-	Type      string
-	Date      time.Time
-	Nombre    int
+	Type   string
+	Date   time.Time
+	Nombre int
 }
 
 type VenteCredit struct {
-	VenteID    int64
-	ClientNom  string
-	TotalCts   int64
-	PayeCts    int64
-	ResteCts   int64
+	VenteID   int64
+	ClientNom string
+	TotalCts  int64
+	PayeCts   int64
+	ResteCts  int64
 }
 
 func (s *ArrivageStore) Etat(ctx context.Context, id int64) (*EtatArrivage, error) {

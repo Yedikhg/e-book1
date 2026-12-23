@@ -10,9 +10,9 @@ import (
 type MouvementType string
 
 const (
-	MouvementMortalite   MouvementType = "mortalite"
-	MouvementVente       MouvementType = "vente"
-	MouvementDon         MouvementType = "don"
+	MouvementMortalite    MouvementType = "mortalite"
+	MouvementVente        MouvementType = "vente"
+	MouvementDon          MouvementType = "don"
 	MouvementConsommation MouvementType = "consommation"
 )
 

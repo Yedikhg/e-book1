@@ -7,7 +7,7 @@ Le code de l’application se trouve dans le dossier **[`elevage-app/`](./elevag
 - **Interface :** https://elevage-demo-frontend.onrender.com
 - **API :** https://elevage-demo-api.onrender.com/api/sante
 
-Version de démonstration publique avec données fictives et partagées. Les arrivages, mortalités, ventes et encaissements sont enregistrés dans PostgreSQL. Le PIN initial de démonstration est `0000`. Les services gratuits peuvent mettre un moment à redémarrer après inactivité. La base gratuite actuelle expire le **31 octobre 2026** : une sauvegarde et une migration ou un renouvellement seront nécessaires pour conserver les données et la disponibilité après cette date.
+Version démo publique, à connecter à une base PostgreSQL **neuve et distincte**. Les arrivages, mortalités, ventes et encaissements sont persistants lorsque le service et la base sont disponibles. Les données de démonstration sont fictives et partagées; aucune donnée personnelle ou réelle ne doit être saisie. L'ancienne base gratuite expirait le 31 octobre 2026; ne pas réutiliser son adresse.
 
 ## À quoi sert l’application ?
 
@@ -60,32 +60,35 @@ elevage-app/
 
 ## Lancer le projet en local
 
-Depuis le dossier du dépôt, initialise d’abord la base PostgreSQL. Remplace les valeurs d’exemple par celles de ta base :
+Préparer une base PostgreSQL vide et distincte. Les commandes ci-dessous supposent que PostgreSQL écoute déjà en local et que la variable `DB_URL` contient la connexion de cette base.
 
 ```bash
 cd elevage-app
-make migrate DB_URL="postgres://UTILISATEUR:MOT_DE_PASSE@HOTE:5432/BASE?sslmode=require"
+make migrate DB_URL="$DB_URL"
+make seed-demo DB_URL="$DB_URL"
+make dev-back DB_URL="$DB_URL" ELEVAGE_DEMO=true
 ```
 
-Dans un premier terminal, démarre l’API :
-
-```bash
-cd elevage-app/backend
-DATABASE_URL="postgres://UTILISATEUR:MOT_DE_PASSE@HOTE:5432/BASE?sslmode=require" go run ./cmd/api/main.go
-```
-
-Dans un second terminal, démarre l’interface :
+Dans un autre terminal :
 
 ```bash
 cd elevage-app/frontend
-npm install
+npm ci
 npm run dev
 ```
 
-Le fichier Vite configure déjà le relais des appels `/api` vers l’API locale sur le port 8080. Consulte le [Makefile](./elevage-app/Makefile) et le fichier [`.env.example`](./elevage-app/.env.example) pour les paramètres disponibles.
+La configuration Vite redirige `/api` vers le backend sur le port 8080. `make test` exécute les tests Go et frontend. Pour les tests d'intégration HTTP et PostgreSQL, fournir `ELEVAGE_TEST_DATABASE_URL` pointant uniquement vers une base de test locale: chaque test crée puis supprime son propre schéma. Ne jamais utiliser une base réelle.
 
-## État du projet et sécurité
+## Sécurité, mode privé et démonstration
 
-L’application est déployée aux adresses ci-dessus en démonstration publique. Le contrôle d’utilisateur actuel repose sur l’en-tête `X-User-ID` et une valeur de test par défaut. **N’utilise pas cette version avec des données réelles ou confidentielles avant d’ajouter une authentification et des contrôles d’accès adaptés.**
+- Par défaut, l'API n'est pas publique. Elle exige un jeton administrateur d'au moins 32 caractères via `ELEVAGE_ACCESS_TOKEN`; il ne doit jamais être publié. L'interface privée se construit avec `VITE_PRIVATE_MODE=true`; le jeton est fourni à l'ouverture, pas au build.
+- Cette version privée possède un compte administrateur unique; elle n'est pas une solution multi-tenant. Une authentification individuelle, la gestion des rôles, les sauvegardes et la protection des données doivent précéder l'usage par plusieurs utilisateurs réels.
+- `ELEVAGE_DEMO=true` doit uniquement être employé avec une base **neuve et dédiée**. `seed-demo` refuse toute base non marquée contenant déjà des données métier; il crée des clients, lots et paiements fictifs, et marque la base. Le backend refuse le mode public si ce marqueur manque. Aucun numéro de téléphone ni changement de PIN n'est accepté publiquement.
+- La démo est partagée; n'y saisir aucune donnée réelle ou personnelle. Elle ne traite jamais de véritables transferts d'argent : elle enregistre des paiements.
+- Les mutations demandent une clé `Idempotency-Key`. Une relecture restitue le résultat original, sans créer deux mouvements ni deux paiements. Les mises à jour concurrentes verrouillent le lot ou la vente dans PostgreSQL.
+- La file hors ligne de la démonstration réessaie au retour de la connexion. Une opération non confirmée reste visible dans la file. La version privée ne stocke pas de données métier hors ligne.
+- Le point de santé `GET /api/sante` vérifie également la disponibilité de PostgreSQL.
 
-Ne publie jamais de vrais mots de passe ou clés dans GitHub.
+## Déploiement Render
+
+Configurer une nouvelle base dédiée et sa connexion via `DATABASE_URL` dans les secrets Render. Ne jamais inscrire une chaîne de connexion dans Git. Les commandes de démarrage exécutent les migrations puis le seed de démonstration et le serveur. Aucun ancien enregistrement n'est copié. Configurer `ELEVAGE_DEMO=true` pour la version publique; la migration et le seed sont idempotents.

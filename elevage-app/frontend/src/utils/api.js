@@ -1,6 +1,13 @@
 const ENV = import.meta.env || {}
 const API_HOST = ENV.VITE_API_HOST?.trim()
 const BASE = ENV.VITE_API_URL || (API_HOST ? `https://${API_HOST}/api` : '/api')
+export const interfacePrivee = ENV.VITE_PRIVATE_MODE === 'true'
+let tokenPrive = null
+export function configurerAccesPrive(token) { tokenPrive = token || null }
+function modePrive() { return interfacePrivee || tokenPrive !== null }
+function headersAcces() {
+  return tokenPrive ? { Authorization: `Bearer ${tokenPrive}` } : {}
+}
 
 // Cache local pour le mode hors ligne
 const CACHE_KEY = 'elevage_cache'
@@ -47,9 +54,10 @@ export function lireFileAttente() {
 function ajouterFileAttente(requete) {
   try {
     const file = lireFileAttente()
-    file.push({ ...requete, id: identifiantRequete(), userId: idUtilisateur() })
+    file.push({ ...requete, id: requete.id || identifiantRequete(), userId: requete.userId || idUtilisateur() })
     localStorage.setItem(FILE_ATTENTE_KEY, JSON.stringify(file))
-  } catch {}
+    return true
+  } catch { return false }
 }
 
 function identifiantRequete() {
@@ -66,13 +74,13 @@ export function viderFileAttente() {
 export async function get(chemin) {
   const cle = 'get:' + chemin
   try {
-    const res = await fetch(BASE + chemin, { headers: { 'X-User-ID': idUtilisateur() } })
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const res = await fetch(BASE + chemin, { headers: { 'X-User-ID': idUtilisateur(), ...headersAcces() } })
+    if (!res.ok) return { data:null, horsLigne:false, erreur: (await res.json().catch(() => ({}))).erreur || `HTTP ${res.status}` }
     const data = await res.json()
-    ecrireCache(cle, data)
+    if (!modePrive()) ecrireCache(cle, data)
     return { data, horsLigne: false, erreur: null }
   } catch {
-    const cached = lireDepuisCache(cle)
+    const cached = modePrive() ? null : lireDepuisCache(cle)
     if (cached) {
       return { data: cached.valeur, horsLigne: true, dateCache: cached.date, erreur: null }
     }
@@ -82,12 +90,16 @@ export async function get(chemin) {
 
 // POST — si hors ligne, met en file d'attente
 export async function post(chemin, corps) {
+  const id = identifiantRequete()
+  const userId = idUtilisateur()
   try {
     const res = await fetch(BASE + chemin, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-User-ID': idUtilisateur(),
+        'X-User-ID': userId,
+        'Idempotency-Key': id,
+        ...headersAcces(),
       },
       body: JSON.stringify(corps),
     })
@@ -98,7 +110,10 @@ export async function post(chemin, corps) {
     const data = await res.json()
     return { data, erreur: null, horsLigne: false }
   } catch {
-    ajouterFileAttente({ chemin, corps, methode: 'POST' })
+    if (modePrive()) return { data:null, erreur:'Connexion interrompue: opération non confirmée. Vérifiez avant de réessayer.', horsLigne:true }
+    if (!ajouterFileAttente({ chemin, corps, methode: 'POST', id, userId })) {
+      return { data:null, erreur:'Connexion interrompue et stockage local indisponible: opération non confirmée', horsLigne:true }
+    }
     return {
       data: null,
       erreur: null,
@@ -134,6 +149,7 @@ export function formatCts(cts) {
 let synchronisationEnCours = null
 
 export function synchroniser() {
+  if (modePrive()) return Promise.resolve({ synchronise:0, echecs:0 })
   if (synchronisationEnCours) return synchronisationEnCours
   synchronisationEnCours = synchroniserFile().finally(() => {
     synchronisationEnCours = null
@@ -147,8 +163,8 @@ async function synchroniserFile() {
   // Les anciennes versions utilisaient Date.now(), qui pouvait créer deux IDs identiques.
   const ids = new Set()
   const requetes = file.map(req => {
-    const id = req.id != null && !ids.has(req.id) ? req.id : identifiantRequete()
-    ids.add(id)
+    const id = req.id != null && /^[A-Za-z0-9_-]{1,128}$/.test(String(req.id)) && !ids.has(String(req.id)) ? req.id : identifiantRequete()
+    ids.add(String(id))
     return { ...req, id }
   })
   try {
@@ -163,7 +179,7 @@ async function synchroniserFile() {
     try {
       const res = await fetch(BASE + req.chemin, {
         method: req.methode || 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-User-ID': req.userId || idUtilisateur() },
+        headers: { 'Content-Type': 'application/json', 'X-User-ID': req.userId || idUtilisateur(), 'Idempotency-Key': String(req.id) },
         body: JSON.stringify(req.corps),
       })
       if (res.ok) {
@@ -179,4 +195,13 @@ async function synchroniserFile() {
   if (restantes.length === 0) viderFileAttente()
   else localStorage.setItem(FILE_ATTENTE_KEY, JSON.stringify(restantes))
   return { synchronise, echecs }
+}
+
+// Retry after reconnecting or starting the app. One shared in-flight attempt
+// avoids duplicate retries from multiple listeners.
+export function activerSynchronisation(cible = window, onResult = () => {}) {
+  const lancer = () => { synchroniser().then(onResult).catch(() => {}) }
+  cible.addEventListener('online', lancer)
+  lancer()
+  return () => cible.removeEventListener('online', lancer)
 }

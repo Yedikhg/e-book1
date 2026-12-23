@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/yedikhg/elevage-app/internal/store"
@@ -45,20 +46,39 @@ type DemandeArrivage struct {
 }
 
 func (s *Service) EnregistrerArrivage(ctx context.Context, d DemandeArrivage) (int64, error) {
-	if d.EffectifInitial <= 0 {
+	if d.EffectifInitial <= 0 || d.EffectifInitial > math.MaxInt32 {
 		return 0, ErrNombreInvalide
 	}
-	var totalParts int
-	for _, p := range d.Parts {
-		totalParts += p.EffectifInitial
+	if d.PrixUnitaireCts < 0 || (d.PrixUnitaireCts > 0 && int64(d.EffectifInitial) > math.MaxInt64/d.PrixUnitaireCts) {
+		return 0, ErrPrixInvalide
 	}
-	if totalParts != d.EffectifInitial {
+	var totalParts int64
+	owners := map[int64]bool{}
+	for _, p := range d.Parts {
+		if p.ProprietaireID <= 0 || owners[p.ProprietaireID] {
+			return 0, ErrReferenceInvalide
+		}
+		if p.EffectifInitial <= 0 || p.EffectifInitial > math.MaxInt32 {
+			return 0, ErrNombreInvalide
+		}
+		owners[p.ProprietaireID] = true
+		totalParts += int64(p.EffectifInitial)
+	}
+	if totalParts != int64(d.EffectifInitial) {
 		return 0, fmt.Errorf("%w: %d ≠ %d", ErrSommeParts, totalParts, d.EffectifInitial)
 	}
 
 	var id int64
 	err := s.db.Tx(ctx, func(tx *sql.Tx) error {
 		var err error
+		for _, p := range d.Parts {
+			var exists bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proprietaires WHERE id=$1)`, p.ProprietaireID).Scan(&exists); err != nil {
+				return err
+			} else if !exists {
+				return ErrReferenceInvalide
+			}
+		}
 		id, err = s.arrivages.Creer(ctx, tx, store.NouvelArrivage{
 			RecuLe:          d.RecuLe,
 			EffectifInitial: d.EffectifInitial,
@@ -106,19 +126,31 @@ func (s *Service) EnregistrerMortalite(ctx context.Context, arrivageID int64, no
 // --- Ventes ---
 
 type DemandeVente struct {
-	ArrivageID  int64
-	ClientID    *int64
-	Nombre      int
-	PrixUnitCts int64
+	ArrivageID     int64
+	ClientID       *int64
+	Nombre         int
+	PrixUnitCts    int64
 	ParUtilisateur int64
+	DateVente      time.Time
+	Comptant       bool
+	Notes          string
 }
 
 func (s *Service) EnregistrerVente(ctx context.Context, d DemandeVente) (venteID int64, err error) {
-	if d.Nombre <= 0 {
+	if d.Nombre <= 0 || d.Nombre > math.MaxInt32 {
 		return 0, ErrNombreInvalide
 	}
-	if d.PrixUnitCts < 0 {
-		return 0, fmt.Errorf("prix unitaire invalide")
+	if d.PrixUnitCts < 0 || (d.PrixUnitCts > 0 && int64(d.Nombre) > math.MaxInt64/d.PrixUnitCts) {
+		return 0, ErrPrixInvalide
+	}
+	if d.DateVente.IsZero() {
+		d.DateVente = time.Now().UTC()
+	}
+	if d.DateVente.After(time.Now().UTC().Add(time.Second)) {
+		return 0, ErrDateInvalide
+	}
+	if d.ClientID != nil && *d.ClientID <= 0 {
+		return 0, ErrReferenceInvalide
 	}
 
 	err = s.db.Tx(ctx, func(tx *sql.Tx) error {
@@ -136,10 +168,18 @@ func (s *Service) EnregistrerVente(ctx context.Context, d DemandeVente) (venteID
 		if d.Nombre > vivantes {
 			return ErrPlusDeMortsQueDeVivantes
 		}
+		if d.ClientID != nil {
+			var exists bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM clients WHERE id=$1)`, *d.ClientID).Scan(&exists); err != nil {
+				return err
+			} else if !exists {
+				return ErrReferenceInvalide
+			}
+		}
 		mouvementID, err := s.mouvements.AjouterMouvement(ctx, tx, store.Mouvement{
 			ArrivageID: d.ArrivageID,
 			Type:       store.MouvementVente,
-			SurvenuLe:  time.Now().UTC(),
+			SurvenuLe:  d.DateVente,
 			Nombre:     d.Nombre,
 			SaisiPar:   d.ParUtilisateur,
 		})
@@ -153,7 +193,16 @@ func (s *Service) EnregistrerVente(ctx context.Context, d DemandeVente) (venteID
 			Nombre:      d.Nombre,
 			PrixUnitCts: d.PrixUnitCts,
 			TotalCts:    totalCts,
+			Notes:       d.Notes,
 		})
+		if err != nil {
+			return err
+		}
+		if d.Comptant && totalCts > 0 {
+			_, err = s.paiements.Creer(ctx, tx, store.NouveauPaiement{
+				VenteID: venteID, MontantCts: totalCts, RecuLe: d.DateVente, Statut: "confirme", ModePaiement: "especes", SaisiPar: d.ParUtilisateur,
+			})
+		}
 		return err
 	})
 	return venteID, err
@@ -162,11 +211,12 @@ func (s *Service) EnregistrerVente(ctx context.Context, d DemandeVente) (venteID
 // --- Paiements ---
 
 type DemandePaiement struct {
-	VenteID    int64
-	MontantCts int64
-	RecuLe     time.Time
-	Reference  string
+	VenteID        int64
+	MontantCts     int64
+	RecuLe         time.Time
+	Reference      string
 	ParUtilisateur int64
+	ModePaiement   string
 }
 
 func (s *Service) EnregistrerPaiement(ctx context.Context, d DemandePaiement) (int64, error) {
@@ -174,6 +224,13 @@ func (s *Service) EnregistrerPaiement(ctx context.Context, d DemandePaiement) (i
 		return 0, ErrNombreInvalide
 	}
 
+	switch d.ModePaiement {
+	case "", "especes":
+		d.ModePaiement = "especes"
+	case "mobile_money", "virement", "cheque":
+	default:
+		return 0, ErrModePaiementInvalide
+	}
 	var paiementID int64
 	err := s.db.Tx(ctx, func(tx *sql.Tx) error {
 		_, _, reste, err := s.ventes.ResteDu(ctx, tx, d.VenteID)
@@ -191,12 +248,13 @@ func (s *Service) EnregistrerPaiement(ctx context.Context, d DemandePaiement) (i
 			recuLe = time.Now().UTC()
 		}
 		paiementID, err = s.paiements.Creer(ctx, tx, store.NouveauPaiement{
-			VenteID:    d.VenteID,
-			MontantCts: d.MontantCts,
-			RecuLe:     recuLe,
-			Statut:     "confirme",
-			Reference:  d.Reference,
-			SaisiPar:   d.ParUtilisateur,
+			VenteID:      d.VenteID,
+			MontantCts:   d.MontantCts,
+			RecuLe:       recuLe,
+			Statut:       "confirme",
+			Reference:    d.Reference,
+			SaisiPar:     d.ParUtilisateur,
+			ModePaiement: d.ModePaiement,
 		})
 		return err
 	})
@@ -212,6 +270,19 @@ type DemandeCorrection struct {
 
 func (s *Service) AnnulerMouvement(ctx context.Context, d DemandeCorrection) error {
 	return s.db.Tx(ctx, func(tx *sql.Tx) error {
+		var lotID int64
+		err := tx.QueryRowContext(ctx, `SELECT arrivage_id FROM mouvements WHERE id=$1`, d.MouvementID).Scan(&lotID)
+		if err == sql.ErrNoRows {
+			return ErrMouvementIntrouvable
+		}
+		if err != nil {
+			return err
+		}
+		if ok, err := s.arrivages.Exister(ctx, tx, lotID); err != nil {
+			return err
+		} else if !ok {
+			return ErrArrivageInconnu
+		}
 		ok, err := s.mouvements.MouvementExiste(ctx, tx, d.MouvementID)
 		if err != nil {
 			return err
@@ -231,6 +302,9 @@ func (s *Service) AnnulerMouvement(ctx context.Context, d DemandeCorrection) err
 			return err
 		}
 
+		if typeMvt == store.MouvementVente {
+			return ErrCorrectionVente
+		}
 		annuleID := d.MouvementID
 		_, err = s.mouvements.AjouterMouvement(ctx, tx, store.Mouvement{
 			ArrivageID: arrivageID,
@@ -299,4 +373,9 @@ func (s *Service) ChangerPIN(ctx context.Context, utilisateurID int64, ancienPIN
 		return err
 	}
 	return s.utilisateurs.ChangerPIN(ctx, utilisateurID, string(nouveauHash))
+}
+
+func (s *Service) Ping(ctx context.Context) error { return s.db.DB().PingContext(ctx) }
+func (s *Service) Mutation(ctx context.Context, fn func(context.Context, *sql.Tx) error) error {
+	return s.db.Mutation(ctx, fn)
 }

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { get, post } from '../utils/api.js'
+import { get, post, interfacePrivee } from '../utils/api.js'
 import { Spinner } from '../components/Spinner.jsx'
 
 function SectionProprietaires() {
@@ -25,7 +25,7 @@ function SectionProprietaires() {
     const { data, erreur: err } = await post('/proprietaires', { nom: nomNouveau.trim() })
     setAjout(false)
     if (err) { setErreur(err); return }
-    if (data) setListe(l => [...l, data])
+    if (data) setListe(l => [...l, { ...data, Nom: nomNouveau.trim() }])
     setNomNouveau('')
   }
 
@@ -77,11 +77,11 @@ function SectionClients() {
     setErreur('')
     const { data, erreur: err } = await post('/clients', {
       nom: nomNouveau.trim(),
-      telephone: telephoneNouveau.trim() || undefined,
+      telephone: interfacePrivee ? telephoneNouveau.trim() || undefined : undefined,
     })
     setAjout(false)
     if (err) { setErreur(err); return }
-    if (data) setListe(l => [...l, data])
+    if (data) setListe(l => [...l, { ...data, Nom: nomNouveau.trim(), Telephone: telephoneNouveau.trim() }])
     setNomNouveau('')
     setTelephoneNouveau('')
   }
@@ -107,10 +107,10 @@ function SectionClients() {
             <input type="text" value={nomNouveau} onChange={e => setNomNouveau(e.target.value)}
               placeholder="Nom du client" />
           </div>
-          <div className="champ" style={{ flex: 1, marginBottom: '0.5rem' }}>
+          {interfacePrivee && <div className="champ" style={{ flex: 1, marginBottom: '0.5rem' }}>
             <input type="tel" value={telephoneNouveau} onChange={e => setTelephoneNouveau(e.target.value)}
               placeholder="Téléphone" />
-          </div>
+          </div>}
         </div>
         <button type="submit" className="btn-secondaire" disabled={ajout || !nomNouveau.trim()}>
           {ajout ? 'Ajout…' : '+ Ajouter un client'}
@@ -181,7 +181,7 @@ export function Parametres() {
 
       <SectionProprietaires />
       <SectionClients />
-      <SectionPIN />
+      {interfacePrivee && <SectionPIN />}
 
       <div style={{ marginTop: '2rem', padding: '1rem', borderTop: '1px solid var(--bordure)' }}>
         <p style={{ fontSize: '0.75rem', color: 'var(--texte-sec)', textAlign: 'center' }}>
