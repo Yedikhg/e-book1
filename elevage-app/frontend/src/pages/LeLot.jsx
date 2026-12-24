@@ -1,18 +1,30 @@
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useEtatArrivage } from '../hooks/useArrivages.js'
 import { Spinner } from '../components/Spinner.jsx'
 import { BadgeConnexion } from '../components/BadgeConnexion.jsx'
-import { formatCts } from '../utils/api.js'
+import { formatCts, post } from '../utils/api.js'
 import { PageHeader, Panel, Stat, Icon, EmptyState, ErrorState } from '../components/Ui.jsx'
 import { dateFr, nombre } from '../utils/presentation.js'
 
 const mouvementLabels={mortalite:'Mortalité',vente:'Vente',don:'Don',consommation:'Consommation'}
 export function LeLot() {
   const {id}=useParams()
+  const [feedback,setFeedback]=useState(''), [pending,setPending]=useState(false), [failed,setFailed]=useState(false)
   const {etat,donnees,horsLigne,dateCache,messageErreur,recharger}=useEtatArrivage(id)
-  const back={to:'/',label:'Tous les lots'}
+  const back={to:'/rapports',label:'Tous les lots'}
   const status=<BadgeConnexion etat={etat} horsLigne={horsLigne} dateCache={dateCache}/>
   if(etat==='chargement'||etat==='erreur'||!donnees) return <div className="page"><PageHeader title={'Lot n°'+id} back={back} status={status}/><Panel>{etat==='chargement'?<Spinner/>:<ErrorState message={messageErreur||'Arrivage introuvable'} onRetry={recharger}/>}</Panel></div>
+  async function annuler(m){
+    if(!window.confirm('Annuler ce mouvement et réintégrer les bêtes dans le stock ?'))return
+    setPending(true);setFeedback('');setFailed(false)
+    try{
+      const r=await post('/corrections',{mouvement_id:m.ID??m.id})
+      setFailed(!!r.erreur)
+      setFeedback(r.erreur|| (r.enAttente?'Correction en attente de synchronisation.':'Mouvement annulé.'))
+      if(!r.erreur&&!r.enAttente)recharger()
+    }finally{setPending(false)}
+  }
   const d=donnees
   const vivantes=d.Vivantes??d.vivantes??0, effectif=d.EffectifInitial??d.effectif_initial??0, mortalites=d.Mortalites??d.mortalites??0
   const coutTotal=d.CoutTotalCts??d.cout_total_cts??0,valeur=d.ValeurParBeteCts??d.valeur_par_bete_cts??0
@@ -21,7 +33,7 @@ export function LeLot() {
   const taux=effectif>0?((mortalites/effectif)*100).toFixed(1)+' %':'—'
   const ratio=effectif>0?Math.max(0,Math.min(100,vivantes/effectif*100)):0
   return <div className="page">
-    <PageHeader title={'Lot n°'+id} subtitle={`Arrivé le ${dateFr(recu,true)} · ${nombre(effectif)} bêtes à l’arrivée`} back={back} status={status} action={<><Link className="btn-secondaire" to={`/arrivages/${id}/mortalite`}><Icon name="minus" size={17}/>Mortalité</Link><Link className="btn-principal" to={`/arrivages/${id}/vente`}><Icon name="plus" size={18}/>Enregistrer une vente</Link></>}/>
+    <PageHeader title={'Lot n°'+id} subtitle={`Arrivé le ${dateFr(recu,true)} · ${nombre(effectif)} bêtes à l’arrivée`} back={back} status={status} action={<><Link className="btn-secondaire" to={`/arrivages/${id}/suivi`}><Icon name="calendar" size={17}/>Suivi et dépenses</Link>{vivantes>0&&<><Link className="btn-secondaire" to={`/arrivages/${id}/mortalite`}><Icon name="minus" size={17}/>Mortalité</Link><Link className="btn-principal" to={`/arrivages/${id}/vente`}><Icon name="plus" size={18}/>Enregistrer une vente</Link></>}</>}/>
     <div className="stat-grid four">
       <Stat label="Bêtes vivantes" value={nombre(vivantes)} detail={`sur ${nombre(effectif)} à l’arrivée`} icon="bird" kind="primary"/>
       <Stat label="Valeur par bête" value={formatCts(valeur)} detail="Valeur calculée du lot" icon="wallet"/>
@@ -44,7 +56,8 @@ export function LeLot() {
       </Panel>
     </div>
     <Panel title="Derniers mouvements" subtitle="Suivi des entrées de vente, mortalité et autres sorties." action={<button className="btn-link" onClick={recharger}><Icon name="refresh" size={16}/>Actualiser</button>}>
-      {derniers.length===0?<EmptyState title="Aucun mouvement" description="Les opérations de ce lot apparaîtront ici."/>:<div className="table-wrap"><table className="data-table"><thead><tr><th>Type d’opération</th><th>Date</th><th className="right">Quantité</th></tr></thead><tbody>{derniers.map((m,i)=>{const type=m.Type??m.type;return <tr key={i}><td className="mobile-full"><span className={'badge '+(type==='mortalite'?'danger':'neutral')}>{mouvementLabels[type]??type}</span></td><td data-label="Date">{dateFr(m.Date??m.date)}</td><td data-label="Quantité" className="right numeric">{nombre(m.Nombre??m.nombre??0)} bêtes</td></tr>})}</tbody></table></div>}
+      {feedback&&<p role="status" className={failed?"panel-body form-error":"panel-body notice-success"}>{feedback}</p>}
+      {derniers.length===0?<EmptyState title="Aucun mouvement" description="Les opérations de ce lot apparaîtront ici."/>:<div className="table-wrap"><table className="data-table"><thead><tr><th>Type d’opération</th><th>Date</th><th className="right">Quantité</th><th className="right">Correction</th></tr></thead><tbody>{derniers.map((m,i)=>{const type=m.Type??m.type;return <tr key={i}><td className="mobile-full"><span className={'badge '+(type==='mortalite'?'danger':'neutral')}>{mouvementLabels[type]??type}</span></td><td data-label="Date">{dateFr(m.Date??m.date)}</td><td data-label="Quantité" className="right numeric">{nombre(m.Nombre??m.nombre??0)} bêtes</td><td className="actions-cell">{type!=='vente'&&(m.ID??m.id)?<button className="btn-secondaire btn-small" disabled={pending} onClick={()=>annuler(m)}>Annuler</button>:<span className="small">—</span>}</td></tr>})}</tbody></table></div>}
     </Panel>
   </div>
 }
