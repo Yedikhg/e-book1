@@ -1,133 +1,44 @@
-import { useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useArrivages } from '../hooks/useArrivages.js'
 import { BadgeConnexion } from '../components/BadgeConnexion.jsx'
 import { Spinner } from '../components/Spinner.jsx'
+import { PageHeader, Panel, Stat, Icon, EmptyState, ErrorState } from '../components/Ui.jsx'
+import { stockSummary, nombre, dateFr } from '../utils/presentation.js'
 
-// Écran d'accueil — gère les 5 états : vide, chargement, rempli, erreur, hors_ligne
 export function Aujourd_hui() {
   const { etat, arrivages, horsLigne, dateCache, messageErreur, recharger } = useArrivages()
-  const navigate = useNavigate()
-
-  // Sommer les bêtes vivantes de tous les arrivages actifs
-  const totalVivantes = arrivages.reduce((sum, a) => sum + (a.vivantes ?? a.effectif_initial), 0)
-  const nbArrivages = arrivages.length
-
-  const date = new Date().toLocaleDateString('fr-FR', {
-    weekday: 'long', day: 'numeric', month: 'long'
-  })
-
-  return (
-    <div className="page">
-      <div className="entete">
-        <div>
-          <p style={{ fontSize: '0.8rem', color: 'var(--texte-sec)', textTransform: 'capitalize' }}>{date}</p>
-          <h1>Aujourd'hui</h1>
-        </div>
-        <BadgeConnexion horsLigne={horsLigne} dateCache={dateCache} />
-      </div>
-
-      {/* État chargement */}
-      {etat === 'chargement' && <Spinner />}
-
-      {/* État vide */}
-      {etat === 'vide' && (
-        <div className="etat-vide">
-          <div className="icone">🐔</div>
-          <h2 style={{ marginBottom: '0.5rem' }}>Aucun lot en cours</h2>
-          <p style={{ marginBottom: '1.5rem', color: 'var(--texte-sec)' }}>
-            Déclarez votre premier arrivage pour commencer le suivi.
-          </p>
-          <button className="btn-principal" onClick={() => navigate('/arrivages/nouveau')}>
-            Déclarer un arrivage
-          </button>
-        </div>
-      )}
-
-      {/* État erreur */}
-      {etat === 'erreur' && (
-        <div className="etat-erreur">
-          <p style={{ fontWeight: 600, marginBottom: '0.5rem' }}>Impossible de charger les données</p>
-          <p style={{ fontSize: '0.875rem', color: 'var(--texte-sec)', marginBottom: '1rem' }}>{messageErreur}</p>
-          <button className="btn-secondaire" onClick={recharger}>Réessayer</button>
-        </div>
-      )}
-
-      {/* États rempli et hors_ligne */}
-      {(etat === 'rempli' || etat === 'hors_ligne') && (
-        <>
-          {/* Chiffre principal */}
-          <div className="carte carte-accent" style={{ textAlign: 'center', padding: '2rem 1.5rem' }}>
-            <p style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.1em', opacity: 0.8, marginBottom: '0.5rem' }}>
-              {nbArrivages > 1 ? `${nbArrivages} lots actifs` : '1 lot actif'}
-            </p>
-            <div className="chiffre-principal">
-              {totalVivantes.toLocaleString('fr-FR')}
-              <span> bêtes vivantes</span>
-            </div>
-            {etat === 'hors_ligne' && (
-              <p style={{ fontSize: '0.75rem', opacity: 0.7, marginTop: '0.5rem' }}>
-                Chiffre hors ligne · {dateCache ? new Date(dateCache).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : 'inconnu'}
-              </p>
-            )}
-          </div>
-
-          {/* Actions principales */}
-          {arrivages.length === 1 && (
-            <>
-              <button
-                className="btn-principal"
-                style={{ marginTop: '0.75rem' }}
-                onClick={() => navigate(`/arrivages/${arrivages[0].id}/mortalite`)}
-              >
-                Enregistrer des morts
-              </button>
-              <button
-                className="btn-secondaire"
-                onClick={() => navigate(`/arrivages/${arrivages[0].id}`)}
-              >
-                Voir le lot
-              </button>
-            </>
-          )}
-
-          {/* Liste des lots si plusieurs */}
-          {arrivages.length > 1 && (
-            <>
-              <p className="titre-section">Lots actifs</p>
-              {arrivages.map(a => (
-                <div key={a.id} className="carte" style={{ cursor: 'pointer' }}
-                  onClick={() => navigate(`/arrivages/${a.id}`)}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                      <p style={{ fontWeight: 600 }}>
-                        {a.notes || `Lot du ${new Date(a.recu_le).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}`}
-                      </p>
-                      <p style={{ fontSize: '0.875rem', color: 'var(--texte-sec)' }}>
-                        {(a.vivantes ?? a.effectif_initial).toLocaleString('fr-FR')} bêtes vivantes
-                      </p>
-                    </div>
-                    <button
-                      className="btn-secondaire"
-                      style={{ width: 'auto', padding: '0.5rem 1rem', fontSize: '0.875rem' }}
-                      onClick={e => { e.stopPropagation(); navigate(`/arrivages/${a.id}/mortalite`) }}
-                    >
-                      + Morts
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </>
-          )}
-
-          <button
-            className="btn-secondaire"
-            style={{ marginTop: '0.5rem' }}
-            onClick={() => navigate('/arrivages/nouveau')}
-          >
-            + Nouvel arrivage
-          </button>
-        </>
-      )}
+  const summary = stockSummary(arrivages)
+  const disponible = etat==='rempli'||etat==='hors_ligne'||etat==='vide'
+  const date=new Date().toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'})
+  const action=<Link className="btn-principal" to="/arrivages/nouveau"><Icon name="plus" size={18}/>Nouvel arrivage</Link>
+  return <div className="page">
+    <PageHeader title="Vue d’ensemble" eyebrow={date} subtitle="Suivez les lots actifs et les opérations de votre élevage." status={<BadgeConnexion etat={etat} horsLigne={horsLigne} dateCache={dateCache}/>} action={action}/>
+    <div className="stat-grid">
+      <Stat label="Bêtes vivantes" value={disponible?nombre(summary.current):'—'} detail="Effectif restant des lots actifs" icon="bird" kind="primary"/>
+      <Stat label="Lots actifs" value={disponible?nombre(summary.lots):'—'} detail="Arrivages encore en cours" icon="lots"/>
+      <Stat label="Effectif initial" value={disponible?nombre(summary.initial):'—'} detail="Bêtes reçues dans ces lots" icon="box"/>
     </div>
-  )
+    <Panel title="Lots en cours" subtitle="Consultez le stock et enregistrez les mouvements par lot." action={<button className="btn-link" onClick={recharger}><Icon name="refresh" size={16}/>Actualiser</button>}>
+      {etat==='chargement'&&<Spinner/>}
+      {etat==='erreur'&&<ErrorState message={messageErreur} onRetry={recharger}/>}
+      {etat==='vide'&&<EmptyState icon="bird" title="Aucun lot en cours" description="Déclarez un nouvel arrivage pour commencer le suivi de votre élevage." action={action}/>}
+      {(etat==='rempli'||etat==='hors_ligne')&&<div className="table-wrap"><table className="data-table">
+        <thead><tr><th scope="col">Lot / arrivage</th><th scope="col">Reçu le</th><th scope="col">Effectif initial</th><th scope="col">En stock</th><th scope="col" className="right">Actions</th></tr></thead>
+        <tbody>{arrivages.map(a=>{
+          const id=a.id??a.ID, initial=a.effectif_initial??a.EffectifInitial??0, stock=a.vivantes??a.Vivantes??initial, ratio=initial>0?Math.max(0,Math.min(100,stock/initial*100)):0
+          return <tr key={id}>
+            <td className="mobile-full"><div className="table-icon"><span className="table-avatar"><Icon name="bird" size={18}/></span><span><Link className="cell-title" to={'/arrivages/'+id}>{a.notes||`Lot #${id}`}</Link><span className="cell-subtitle">Lot n°{id}</span></span></div></td>
+            <td data-label="Reçu le">{dateFr(a.recu_le??a.RecuLe)}</td>
+            <td data-label="Effectif initial" className="numeric">{nombre(initial)}</td>
+            <td data-label="En stock"><div className="stock-meter"><strong className="numeric">{nombre(stock)} bêtes</strong><div className="barre-part" role="progressbar" aria-label="Part de l'effectif initial restant" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(ratio)}><div className="barre-part-fill" style={{width:ratio+'%'}}/></div></div></td>
+            <td className="actions-cell"><div className="table-actions"><Link className="btn-secondaire" to={`/arrivages/${id}`}>Voir le lot<Icon name="arrow" size={15}/></Link><Link className="btn-secondaire" to={`/arrivages/${id}/mortalite`}>Mortalité</Link><Link className="btn-principal" to={`/arrivages/${id}/vente`}>Vendre</Link></div></td>
+          </tr>
+        })}</tbody>
+      </table></div>}
+    </Panel>
+    <section className="two-cols">
+      <Panel title="Ventes & créances" subtitle="Retrouvez les encaissements et les sommes restant dues."><div className="panel-body"><Link className="btn-secondaire" to="/ventes"><Icon name="sales" size={17}/>Consulter les ventes<Icon name="arrow" size={15}/></Link></div></Panel>
+      <Panel title="Référentiels" subtitle="Gérez les propriétaires des lots et les clients de l’élevage."><div className="panel-body"><Link className="btn-secondaire" to="/parametres"><Icon name="users" size={17}/>Gérer les contacts<Icon name="arrow" size={15}/></Link></div></Panel>
+    </section>
+  </div>
 }

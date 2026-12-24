@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { activerSynchronisation, lireFileAttente, synchroniser, configurerAccesPrive, interfacePrivee, get } from './utils/api.js'
-import { BrowserRouter, Routes, Route, Navigate, Link } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom'
+import { Brand, Icon } from './components/Ui.jsx'
 import { Aujourd_hui } from './pages/Aujourd_hui.jsx'
 import { NouvelArrivage } from './pages/NouvelArrivage.jsx'
 import { LeLot } from './pages/LeLot.jsx'
@@ -9,6 +10,43 @@ import { EnregistrerVente } from './pages/EnregistrerVente.jsx'
 import { EnregistrerPaiement } from './pages/EnregistrerPaiement.jsx'
 import { ListeVentes } from './pages/ListeVentes.jsx'
 import { Parametres } from './pages/Parametres.jsx'
+
+const navItems = [
+  {to:'/', label:'Vue d’ensemble', short:'Accueil', icon:'dashboard', active: p => p==='/'||p.startsWith('/arrivages')},
+  {to:'/ventes', label:'Ventes & créances', short:'Ventes', icon:'sales', active: p => p.startsWith('/ventes')},
+  {to:'/parametres', label:'Paramètres', short:'Paramètres', icon:'settings', active: p => p.startsWith('/parametres')},
+]
+function Navigation({mobile=false}) {
+  const {pathname}=useLocation()
+  return <nav className={mobile?'mobile-nav':'nav-list'} aria-label={mobile?'Navigation mobile':'Navigation principale'}>
+    {navItems.map(item => {const active=item.active(pathname); return <Link key={item.to} to={item.to} className={'nav-item'+(active?' active':'')} aria-current={active?'page':undefined}><Icon name={item.icon} size={20}/><span>{mobile?item.short:item.label}</span></Link>})}
+  </nav>
+}
+function Shell({children,logout}) {
+  const {pathname}=useLocation()
+  const selected=navItems.find(item=>item.active(pathname))||navItems[0]
+  return <div className="app-shell">
+    <aside className="sidebar">
+      <Brand/>
+      <p className="nav-group-label">Gestion quotidienne</p>
+      <Navigation/>
+      <div className="sidebar-bottom">
+        <strong>Élevage · {interfacePrivee?'Administrateur':'Démonstration'}</strong>
+        <p>{interfacePrivee?'Espace privé de gestion.':'Espace de découverte, données fictives.'}</p>
+        {interfacePrivee&&<button className="btn-link" onClick={logout}><Icon name="logout" size={16}/>Déconnexion</button>}
+      </div>
+    </aside>
+    <main className="workspace">
+      <div className="topbar">
+        <span className="topbar-brand"><Brand/></span>
+        <span className="breadcrumb">Gestion quotidienne <Icon name="arrow" size={14}/> <b>{selected.label}</b></span>
+        {interfacePrivee ? <button className="btn-link top-tag" onClick={logout}><Icon name="logout" size={16}/>Déconnexion</button>:<span className="top-tag"><Icon name="bird" size={17}/>Poulets de chair</span>}
+      </div>
+      <div className="content-area">{children}</div>
+    </main>
+    <Navigation mobile/>
+  </div>
+}
 
 export default function App() {
   const [authorized, setAuthorized] = useState(!interfacePrivee)
@@ -39,39 +77,27 @@ export default function App() {
     setAuthorized(true);setToken('');setLoginError('')
   }
   if (!authorized) return (
-    <main className="page">
-      <h1>Accès administrateur</h1>
-      <form onSubmit={authorize}>
-        <label htmlFor="access-token">Jeton d’accès privé</label>
-        <input id="access-token" type="password" autoComplete="off" required minLength={32} value={token} onChange={e => setToken(e.target.value)} />
-        <button type="submit" className="btn-principal">Connexion</button>
-        {loginError && <p role="alert">{loginError}</p>}
-      </form>
+    <main className="login-page">
+      <section className="login-aside">
+        <div className="brand"><span className="brand-mark"><Icon name="bird" size={25}/></span><span><b>Élevage</b><small>Gestion avicole</small></span></div>
+        <div><h2>La gestion de votre élevage, au quotidien.</h2><p className="login-message">Suivez vos lots, vos ventes et vos encaissements depuis un espace sécurisé.</p></div>
+      </section>
+      <section className="login-main"><div className="login-box">
+        <h1>Accès administrateur</h1><p className="page-subtitle">Connectez-vous à votre espace privé.</p>
+        <form onSubmit={authorize} style={{marginTop:22}}><div className="champ">
+          <label htmlFor="access-token">Jeton d’accès privé</label>
+          <input id="access-token" type="password" autoComplete="off" required minLength={32} value={token} onChange={e => setToken(e.target.value)}/>
+        </div>
+        {loginError&&<p className="form-error" role="alert">{loginError}</p>}
+        <button type="submit" className="btn-principal">Connexion</button></form>
+      </div></section>
     </main>
   )
   return (
     <BrowserRouter>
-      {!interfacePrivee && <aside
-        role="note"
-        style={{
-          background: '#fff3cd',
-          color: '#664d03',
-          padding: '0.75rem 1rem',
-          textAlign: 'center',
-          fontSize: '0.875rem',
-        }}
-      >
-        Démonstration publique : les données sont partagées. N’y saisissez aucune donnée réelle.
-      </aside>}
-      {!interfacePrivee && (pending > 0 || result) && <section role="status" style={{ padding: '0.75rem', textAlign: 'center' }}>
-        {pending > 0 ? <>{pending} opération(s) non confirmée(s). <button type="button" className="btn-secondaire" style={{ width: 'auto' }} onClick={retry} disabled={syncing}>Réessayer</button></> : result?.synchronise ? 'Opérations synchronisées' : ''}
-      </section>}
-      <nav aria-label="Navigation principale" style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '1.5rem', padding: '1rem' }}>
-        <Link to="/">Aujourd'hui</Link>
-        <Link to="/ventes">Ventes</Link>
-        <Link to="/parametres">Paramètres</Link>
-      </nav>
-      {interfacePrivee && <button type="button" className="btn-secondaire" onClick={() => { configurerAccesPrive(null); setAuthorized(false) }}>Déconnexion</button>}
+      <Shell logout={()=>{configurerAccesPrive(null);setAuthorized(false)}}>
+      {!interfacePrivee&&<aside className="demo-banner" role="note"><Icon name="info" size={18}/><span><strong>Démonstration publique.</strong> Données fictives et partagées. N’y saisissez aucune donnée réelle ou personnelle.</span></aside>}
+      {!interfacePrivee&&(pending>0||result?.synchronise>0)&&<section role="status" className={'sync-note'+(pending>0?' pending':'')}><span>{pending>0? pending+' opération(s) non confirmée(s).':'Opérations synchronisées.'}</span>{pending>0&&<button className="btn-secondaire btn-small" type="button" onClick={retry} disabled={syncing}><Icon name="refresh" size={15}/>{syncing?'Synchronisation…':'Réessayer'}</button>}</section>}
       <Routes>
         <Route path="/" element={<Aujourd_hui />} />
         <Route path="/arrivages/nouveau" element={<NouvelArrivage />} />
@@ -83,6 +109,7 @@ export default function App() {
         <Route path="/parametres" element={<Parametres />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </Shell>
     </BrowserRouter>
   )
 }

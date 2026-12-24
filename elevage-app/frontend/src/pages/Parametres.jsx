@@ -1,193 +1,82 @@
-import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState, useEffect, useCallback } from 'react'
 import { get, post, interfacePrivee } from '../utils/api.js'
 import { Spinner } from '../components/Spinner.jsx'
+import { PageHeader, Panel, Icon, EmptyState, ErrorState, FormError } from '../components/Ui.jsx'
 
-function SectionProprietaires() {
-  const [liste, setListe] = useState([])
-  const [chargement, setChargement] = useState(true)
-  const [nomNouveau, setNomNouveau] = useState('')
-  const [ajout, setAjout] = useState(false)
-  const [erreur, setErreur] = useState('')
-
-  useEffect(() => {
-    get('/proprietaires').then(({ data }) => {
-      setChargement(false)
-      if (data) setListe(data)
-    })
-  }, [])
-
+function SectionContacts({type}) {
+  const owner=type==='proprietaires'
+  const title=owner?'Propriétaires':'Clients'
+  const endpoint='/'+type
+  const [liste,setListe]=useState([])
+  const [chargement,setChargement]=useState(true)
+  const [erreurListe,setErreurListe]=useState('')
+  const [nomNouveau,setNomNouveau]=useState('')
+  const [telephoneNouveau,setTelephoneNouveau]=useState('')
+  const [ajout,setAjout]=useState(false)
+  const [erreur,setErreur]=useState('')
+  const [message,setMessage]=useState('')
+  const charger=useCallback(async()=>{
+    setChargement(true);setErreurListe('')
+    const {data,erreur:err}=await get(endpoint)
+    if(err)setErreurListe(err)
+    else setListe(Array.isArray(data)?data:[])
+    setChargement(false)
+  },[endpoint])
+  useEffect(()=>{charger()},[charger])
   async function ajouter(e) {
     e.preventDefault()
-    if (!nomNouveau.trim()) return
-    setAjout(true)
-    setErreur('')
-    const { data, erreur: err } = await post('/proprietaires', { nom: nomNouveau.trim() })
+    if(!nomNouveau.trim())return
+    setAjout(true);setErreur('');setMessage('')
+    const nom=nomNouveau.trim()
+    const telephone=!owner&&interfacePrivee?telephoneNouveau.trim()||undefined:undefined
+    const {data,erreur:err,horsLigne}=await post(endpoint,owner?{nom}:{nom,telephone})
     setAjout(false)
-    if (err) { setErreur(err); return }
-    if (data) setListe(l => [...l, { ...data, Nom: nomNouveau.trim() }])
-    setNomNouveau('')
+    if(err){setErreur(err);return}
+    if(data){setListe(l=>[...l,{...data,Nom:nom,Telephone:telephone}]);setMessage('Contact ajouté.')}
+    if(horsLigne)setMessage('Opération en attente de synchronisation.')
+    setNomNouveau('');setTelephoneNouveau('')
   }
-
-  if (chargement) return <Spinner />
-
-  return (
-    <div>
-      <p className="titre-section">Propriétaires</p>
-      {liste.map(p => (
-        <div key={p.ID ?? p.id} className="carte" style={{ marginBottom: '0.5rem', padding: '0.75rem 1rem' }}>
-          <p style={{ fontWeight: 600 }}>{p.Nom ?? p.nom}</p>
-        </div>
-      ))}
-      {liste.length === 0 && <p style={{ color: 'var(--texte-sec)', fontSize: '0.875rem', marginBottom: '1rem' }}>Aucun propriétaire</p>}
-
-      <form onSubmit={ajouter} style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-        <div className="champ" style={{ flex: 1, marginBottom: 0 }}>
-          <input type="text" value={nomNouveau} onChange={e => setNomNouveau(e.target.value)}
-            placeholder="Nom du propriétaire" />
-        </div>
-        <button type="submit" className="btn-principal" style={{ width: 'auto', padding: '0 1rem' }} disabled={ajout || !nomNouveau.trim()}>
-          {ajout ? '…' : 'Ajouter'}
-        </button>
+  const placeholder=owner?'Ex. Ferme fictive A':'Ex. Client fictif A'
+  return <Panel title={title} subtitle={owner?'Associés et propriétaires des lots.':'Clients utilisés pour les ventes à crédit.'} action={<button className="btn-link" onClick={charger}><Icon name="refresh" size={16}/>Actualiser</button>}>
+    {chargement?<Spinner/>:erreurListe?<ErrorState message={erreurListe} onRetry={charger}/>:<div className="panel-body">
+      {liste.length===0?<p className="small">Aucun {owner?'propriétaire':'client'} enregistré.</p>:<ul className="reference-list">{liste.map((p,i)=><li key={p.ID??p.id??i}><span className="table-avatar"><Icon name="users" size={18}/></span><span><strong>{p.Nom??p.nom}</strong>{!owner&&interfacePrivee&&(p.Telephone??p.telephone)&&<span className="cell-subtitle">{p.Telephone??p.telephone}</span>}</span></li>)}</ul>}
+    </div>}
+    <div className="form-section" style={{borderTop:'1px solid var(--bord)'}}>
+      <h3 style={{marginBottom:13}}>Ajouter {owner?'un propriétaire':'un client'}</h3>
+      <form className="inline-form" onSubmit={ajouter}>
+        <div className="champ"><label htmlFor={type+'-nom'}>Nom {owner?'du propriétaire':'du client'}</label><input id={type+'-nom'} type="text" value={nomNouveau} onChange={e=>setNomNouveau(e.target.value)} placeholder={placeholder} required/></div>
+        {!owner&&interfacePrivee&&<div className="champ"><label htmlFor="client-phone">Téléphone (facultatif)</label><input id="client-phone" type="tel" value={telephoneNouveau} onChange={e=>setTelephoneNouveau(e.target.value)} placeholder="+243…"/></div>}
+        <button className="btn-principal" type="submit" disabled={ajout||!nomNouveau.trim()}><Icon name="plus" size={16}/>{ajout?'Ajout…':'Ajouter'}</button>
       </form>
-      {erreur && <p style={{ color: 'var(--rouge)', fontSize: '0.875rem', marginTop: '0.5rem' }}>{erreur}</p>}
+      <FormError message={erreur}/>{message&&<p className="notice-success" role="status">{message}</p>}
     </div>
-  )
+  </Panel>
 }
-
-function SectionClients() {
-  const [liste, setListe] = useState([])
-  const [chargement, setChargement] = useState(true)
-  const [nomNouveau, setNomNouveau] = useState('')
-  const [telephoneNouveau, setTelephoneNouveau] = useState('')
-  const [ajout, setAjout] = useState(false)
-  const [erreur, setErreur] = useState('')
-
-  useEffect(() => {
-    get('/clients').then(({ data }) => {
-      setChargement(false)
-      if (data) setListe(data)
-    })
-  }, [])
-
-  async function ajouter(e) {
+function SectionPIN(){
+  const [ancienPIN,setAncienPIN]=useState(''),[nouveauPIN,setNouveauPIN]=useState('')
+  const [envoi,setEnvoi]=useState(false),[message,setMessage]=useState(''),[erreur,setErreur]=useState('')
+  async function changer(e){
     e.preventDefault()
-    if (!nomNouveau.trim()) return
-    setAjout(true)
-    setErreur('')
-    const { data, erreur: err } = await post('/clients', {
-      nom: nomNouveau.trim(),
-      telephone: interfacePrivee ? telephoneNouveau.trim() || undefined : undefined,
-    })
-    setAjout(false)
-    if (err) { setErreur(err); return }
-    if (data) setListe(l => [...l, { ...data, Nom: nomNouveau.trim(), Telephone: telephoneNouveau.trim() }])
-    setNomNouveau('')
-    setTelephoneNouveau('')
-  }
-
-  if (chargement) return <Spinner />
-
-  return (
-    <div style={{ marginTop: '1.5rem' }}>
-      <p className="titre-section">Clients</p>
-      {liste.map(c => (
-        <div key={c.ID ?? c.id} className="carte" style={{ marginBottom: '0.5rem', padding: '0.75rem 1rem' }}>
-          <p style={{ fontWeight: 600 }}>{c.Nom ?? c.nom}</p>
-          {(c.Telephone ?? c.telephone) && (
-            <p style={{ fontSize: '0.8rem', color: 'var(--texte-sec)' }}>{c.Telephone ?? c.telephone}</p>
-          )}
-        </div>
-      ))}
-      {liste.length === 0 && <p style={{ color: 'var(--texte-sec)', fontSize: '0.875rem', marginBottom: '1rem' }}>Aucun client</p>}
-
-      <form onSubmit={ajouter} style={{ marginTop: '0.75rem' }}>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
-          <div className="champ" style={{ flex: 2, marginBottom: '0.5rem' }}>
-            <input type="text" value={nomNouveau} onChange={e => setNomNouveau(e.target.value)}
-              placeholder="Nom du client" />
-          </div>
-          {interfacePrivee && <div className="champ" style={{ flex: 1, marginBottom: '0.5rem' }}>
-            <input type="tel" value={telephoneNouveau} onChange={e => setTelephoneNouveau(e.target.value)}
-              placeholder="Téléphone" />
-          </div>}
-        </div>
-        <button type="submit" className="btn-secondaire" disabled={ajout || !nomNouveau.trim()}>
-          {ajout ? 'Ajout…' : '+ Ajouter un client'}
-        </button>
-      </form>
-      {erreur && <p style={{ color: 'var(--rouge)', fontSize: '0.875rem', marginTop: '0.5rem' }}>{erreur}</p>}
-    </div>
-  )
-}
-
-function SectionPIN() {
-  const [ancienPIN, setAncienPIN] = useState('')
-  const [nouveauPIN, setNouveauPIN] = useState('')
-  const [envoi, setEnvoi] = useState(false)
-  const [message, setMessage] = useState('')
-  const [erreur, setErreur] = useState('')
-
-  async function changer(e) {
-    e.preventDefault()
-    if (nouveauPIN.length < 4) { setErreur('Le PIN doit avoir au moins 4 chiffres'); return }
-    setEnvoi(true)
-    setErreur('')
-    setMessage('')
-    const { erreur: err } = await post('/utilisateurs/moi/pin', {
-      ancien_pin: ancienPIN,
-      nouveau_pin: nouveauPIN,
-    })
+    if(nouveauPIN.length<4){setErreur('Le PIN doit avoir au moins 4 chiffres');return}
+    setEnvoi(true);setErreur('');setMessage('')
+    const {erreur:err}=await post('/utilisateurs/moi/pin',{ancien_pin:ancienPIN,nouveau_pin:nouveauPIN})
     setEnvoi(false)
-    if (err) { setErreur(err); return }
-    setMessage('PIN mis à jour avec succès')
-    setAncienPIN('')
-    setNouveauPIN('')
+    if(err){setErreur(err);return}
+    setMessage('PIN mis à jour avec succès');setAncienPIN('');setNouveauPIN('')
   }
-
-  return (
-    <div style={{ marginTop: '1.5rem' }}>
-      <p className="titre-section">Sécurité</p>
-      <form onSubmit={changer}>
-        <div className="champ">
-          <label htmlFor="ancien_pin">PIN actuel</label>
-          <input id="ancien_pin" type="password" inputMode="numeric" pattern="[0-9]*"
-            value={ancienPIN} onChange={e => setAncienPIN(e.target.value)}
-            placeholder="PIN actuel" maxLength={8} required />
-        </div>
-        <div className="champ">
-          <label htmlFor="nouveau_pin">Nouveau PIN</label>
-          <input id="nouveau_pin" type="password" inputMode="numeric" pattern="[0-9]*"
-            value={nouveauPIN} onChange={e => setNouveauPIN(e.target.value)}
-            placeholder="Minimum 4 chiffres" maxLength={8} required />
-        </div>
-        {erreur && <p style={{ color: 'var(--rouge)', fontSize: '0.875rem', marginBottom: '0.75rem' }}>{erreur}</p>}
-        {message && <p style={{ color: 'var(--vert)', fontSize: '0.875rem', marginBottom: '0.75rem' }}>{message}</p>}
-        <button type="submit" className="btn-secondaire" disabled={envoi}>
-          {envoi ? 'Mise à jour…' : 'Changer le PIN'}
-        </button>
-      </form>
+  return <Panel title="Sécurité" subtitle="Modifiez votre PIN d’administrateur."><div className="form-section"><form onSubmit={changer}>
+    <div className="form-grid">
+      <div className="champ"><label htmlFor="ancien_pin">PIN actuel</label><input id="ancien_pin" type="password" inputMode="numeric" pattern="[0-9]*" value={ancienPIN} onChange={e=>setAncienPIN(e.target.value)} maxLength={8} required/></div>
+      <div className="champ"><label htmlFor="nouveau_pin">Nouveau PIN</label><input id="nouveau_pin" type="password" inputMode="numeric" pattern="[0-9]*" value={nouveauPIN} onChange={e=>setNouveauPIN(e.target.value)} minLength={4} maxLength={8} required/></div>
     </div>
-  )
+    <FormError message={erreur}/>{message&&<p className="notice-success" role="status">{message}</p>}
+    <button className="btn-principal" type="submit" disabled={envoi} style={{marginTop:14}}>{envoi?'Mise à jour…':'Changer le PIN'}</button>
+  </form></div></Panel>
 }
-
-export function Parametres() {
-  const navigate = useNavigate()
-
-  return (
-    <div className="page">
-      <button className="btn-secondaire" style={{ width: 'auto', marginBottom: '1rem' }} onClick={() => navigate(-1)}>← Retour</button>
-      <h1 style={{ marginBottom: '1.5rem' }}>Paramètres</h1>
-
-      <SectionProprietaires />
-      <SectionClients />
-      {interfacePrivee && <SectionPIN />}
-
-      <div style={{ marginTop: '2rem', padding: '1rem', borderTop: '1px solid var(--bordure)' }}>
-        <p style={{ fontSize: '0.75rem', color: 'var(--texte-sec)', textAlign: 'center' }}>
-          Élevage App · Gestion de poulets de chair
-        </p>
-      </div>
-    </div>
-  )
+export function Parametres(){
+  return <div className="page"><PageHeader title="Paramètres" subtitle="Gérez les référentiels nécessaires au suivi de votre activité."/>
+    <div className="two-cols"><SectionContacts type="proprietaires"/><SectionContacts type="clients"/></div>
+    {interfacePrivee&&<SectionPIN/>}
+    {!interfacePrivee&&<Panel title="Confidentialité de la démonstration"><div className="panel-body"><p className="muted">Les données sont partagées. Utilisez uniquement des noms fictifs ; aucun numéro de téléphone ni donnée personnelle ne doit être saisi.</p></div></Panel>}
+  </div>
 }
