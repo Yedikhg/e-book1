@@ -36,6 +36,7 @@ export function Aujourd_hui() {
         })}</tbody>
       </table></div>}
     </Panel>
+    <Panel title="Suivi et rentabilité" subtitle="Accédez aux coûts, encaissements et à l’historique complet des lots, y compris les terminés."><div className="panel-body"><Link className="btn-secondaire" to="/rapports"><Icon name="chart" size={17}/>Consulter les rapports<Icon name="arrow" size={15}/></Link></div></Panel>
     <section className="two-cols">
       <Panel title="Ventes & créances" subtitle="Retrouvez les encaissements et les sommes restant dues."><div className="panel-body"><Link className="btn-secondaire" to="/ventes"><Icon name="sales" size={17}/>Consulter les ventes<Icon name="arrow" size={15}/></Link></div></Panel>
       <Panel title="Référentiels" subtitle="Gérez les propriétaires des lots et les clients de l’élevage."><div className="panel-body"><Link className="btn-secondaire" to="/parametres"><Icon name="users" size={17}/>Gérer les contacts<Icon name="arrow" size={15}/></Link></div></Panel>
