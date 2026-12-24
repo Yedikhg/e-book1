@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom'
 
 const paths = {
+ chart: <><path d="M3 3v18h18M7 16v-4m5 4V7m5 9v-7"/></>,
+ download: <><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></>,
  dashboard: <><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></>,
  lots: <><path d="M3 11 12 5l9 6v9H3z"/><path d="M8 20v-6h8v6M12 5V3"/></>,
  sales: <><path d="M5 3h14v18l-3-2-4 2-4-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/></>,

@@ -9,11 +9,14 @@ import { SaisieMortalite } from './pages/SaisieMortalite.jsx'
 import { EnregistrerVente } from './pages/EnregistrerVente.jsx'
 import { EnregistrerPaiement } from './pages/EnregistrerPaiement.jsx'
 import { ListeVentes } from './pages/ListeVentes.jsx'
+import { Rapports } from './pages/Rapports.jsx'
+import { SuiviLot } from './pages/SuiviLot.jsx'
 import { Parametres } from './pages/Parametres.jsx'
 
 const navItems = [
   {to:'/', label:'Vue d’ensemble', short:'Accueil', icon:'dashboard', active: p => p==='/'||p.startsWith('/arrivages')},
   {to:'/ventes', label:'Ventes & créances', short:'Ventes', icon:'sales', active: p => p.startsWith('/ventes')},
+  {to:'/rapports', label:'Rapports', short:'Rapports', icon:'chart', active: p => p.startsWith('/rapports')},
   {to:'/parametres', label:'Paramètres', short:'Paramètres', icon:'settings', active: p => p.startsWith('/parametres')},
 ]
 function Navigation({mobile=false}) {
@@ -106,6 +109,8 @@ export default function App() {
         <Route path="/arrivages/:id/vente" element={<EnregistrerVente />} />
         <Route path="/ventes" element={<ListeVentes />} />
         <Route path="/ventes/:venteId/paiement" element={<EnregistrerPaiement />} />
+        <Route path="/rapports" element={<Rapports/>} />
+        <Route path="/arrivages/:id/suivi" element={<SuiviLot/>} />
         <Route path="/parametres" element={<Parametres />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

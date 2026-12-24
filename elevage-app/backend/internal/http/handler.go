@@ -34,6 +34,14 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("POST /api/arrivages", h.creerArrivage)
 	mux.HandleFunc("GET /api/arrivages/{id}/etat", h.etatArrivage)
 
+	// Conduite et suivi financier des lots
+	mux.HandleFunc("GET /api/arrivages/{id}/depenses", h.listerDepenses)
+	mux.HandleFunc("POST /api/arrivages/{id}/depenses", h.ajouterDepense)
+	mux.HandleFunc("GET /api/arrivages/{id}/journal", h.listerJournal)
+	mux.HandleFunc("POST /api/arrivages/{id}/journal", h.ajouterJournal)
+	mux.HandleFunc("POST /api/arrivages/{id}/sorties", h.ajouterSortie)
+	mux.HandleFunc("GET /api/rapports/lots", h.rapportsLots)
+
 	// Mortalités
 	mux.HandleFunc("POST /api/arrivages/{id}/mortalites", h.enregistrerMortalite)
 
@@ -112,7 +120,8 @@ func codeErreurService(err error) int {
 		errors.Is(err, service.ErrMouvementIntrouvable),
 		errors.Is(err, service.ErrUtilisateurInconnu):
 		return http.StatusNotFound
-	case errors.Is(err, service.ErrReferenceInvalide),
+	case errors.Is(err, service.ErrSaisieExploitation),
+		errors.Is(err, service.ErrReferenceInvalide),
 		errors.Is(err, service.ErrDateInvalide),
 		errors.Is(err, service.ErrPrixInvalide),
 		errors.Is(err, service.ErrModePaiementInvalide),
