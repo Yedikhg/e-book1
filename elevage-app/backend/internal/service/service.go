@@ -69,7 +69,7 @@ func (s *Service) EnregistrerArrivage(ctx context.Context, d DemandeArrivage) (i
 	}
 
 	var id int64
-	err := s.db.Tx(ctx, func(tx *sql.Tx) error {
+	err := s.db.DomainTx(ctx, func(tx *sql.Tx) error {
 		var err error
 		for _, p := range d.Parts {
 			var exists bool
@@ -97,7 +97,7 @@ func (s *Service) EnregistrerMortalite(ctx context.Context, arrivageID int64, no
 	if nombre <= 0 {
 		return ErrNombreInvalide
 	}
-	return s.db.Tx(ctx, func(tx *sql.Tx) error {
+	return s.db.DomainTx(ctx, func(tx *sql.Tx) error {
 		ok, err := s.arrivages.Exister(ctx, tx, arrivageID)
 		if err != nil {
 			return err
@@ -153,7 +153,7 @@ func (s *Service) EnregistrerVente(ctx context.Context, d DemandeVente) (venteID
 		return 0, ErrReferenceInvalide
 	}
 
-	err = s.db.Tx(ctx, func(tx *sql.Tx) error {
+	err = s.db.DomainTx(ctx, func(tx *sql.Tx) error {
 		ok, err := s.arrivages.Exister(ctx, tx, d.ArrivageID)
 		if err != nil {
 			return err
@@ -232,7 +232,7 @@ func (s *Service) EnregistrerPaiement(ctx context.Context, d DemandePaiement) (i
 		return 0, ErrModePaiementInvalide
 	}
 	var paiementID int64
-	err := s.db.Tx(ctx, func(tx *sql.Tx) error {
+	err := s.db.DomainTx(ctx, func(tx *sql.Tx) error {
 		_, _, reste, err := s.ventes.ResteDu(ctx, tx, d.VenteID)
 		if err != nil {
 			if err.Error() == fmt.Sprintf("vente %d introuvable", d.VenteID) {
@@ -269,7 +269,7 @@ type DemandeCorrection struct {
 }
 
 func (s *Service) AnnulerMouvement(ctx context.Context, d DemandeCorrection) error {
-	return s.db.Tx(ctx, func(tx *sql.Tx) error {
+	return s.db.DomainTx(ctx, func(tx *sql.Tx) error {
 		var lotID int64
 		err := tx.QueryRowContext(ctx, `SELECT arrivage_id FROM mouvements WHERE id=$1`, d.MouvementID).Scan(&lotID)
 		if err == sql.ErrNoRows {
@@ -379,3 +379,5 @@ func (s *Service) Ping(ctx context.Context) error { return s.db.DB().PingContext
 func (s *Service) Mutation(ctx context.Context, fn func(context.Context, *sql.Tx) error) error {
 	return s.db.Mutation(ctx, fn)
 }
+
+func (s *Service) Directory() *store.DB { return s.db }

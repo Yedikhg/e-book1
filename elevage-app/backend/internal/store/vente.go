@@ -56,7 +56,7 @@ type VenteResume struct {
 }
 
 func (s *VenteStore) Lister(ctx context.Context) ([]VenteResume, error) {
-	rows, err := s.db.db.QueryContext(ctx, `
+	rows, err := s.db.writer(ctx).QueryContext(ctx, `
 		SELECT v.id,
 		       c.nom,
 		       v.nombre,
@@ -86,7 +86,7 @@ func (s *VenteStore) Lister(ctx context.Context) ([]VenteResume, error) {
 
 func (s *VenteStore) ObtenirParID(ctx context.Context, venteID int64) (*VenteResume, error) {
 	var v VenteResume
-	err := s.db.db.QueryRowContext(ctx, `
+	err := s.db.writer(ctx).QueryRowContext(ctx, `
 		SELECT v.id,
 		       c.nom,
 		       v.nombre,

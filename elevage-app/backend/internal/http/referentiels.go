@@ -63,10 +63,6 @@ func (h *Handler) creerClient(w http.ResponseWriter, r *http.Request) {
 		erreurJSON(w, http.StatusBadRequest, "nom requis")
 		return
 	}
-	if h.demo && req.Telephone != "" {
-		erreurJSON(w, http.StatusUnprocessableEntity, "aucun téléphone dans la démonstration")
-		return
-	}
 	id, err := h.svc.CreerClient(r.Context(), req.Nom, req.Telephone)
 	if err != nil {
 		erreurJSON(w, http.StatusInternalServerError, "erreur interne")

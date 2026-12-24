@@ -21,7 +21,7 @@ func NewClientStore(db *DB) *ClientStore {
 }
 
 func (s *ClientStore) Lister(ctx context.Context) ([]Client, error) {
-	rows, err := s.db.db.QueryContext(ctx, `SELECT id, nom, COALESCE(telephone,''), cree_le FROM clients ORDER BY nom`)
+	rows, err := s.db.writer(ctx).QueryContext(ctx, `SELECT id, nom, COALESCE(telephone,''), cree_le FROM clients ORDER BY nom`)
 	if err != nil {
 		return nil, err
 	}

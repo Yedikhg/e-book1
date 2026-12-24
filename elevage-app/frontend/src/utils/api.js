@@ -1,207 +1,61 @@
 const ENV = import.meta.env || {}
 const API_HOST = ENV.VITE_API_HOST?.trim()
 const BASE = ENV.VITE_API_URL || (API_HOST ? `https://${API_HOST}/api` : '/api')
-export const interfacePrivee = ENV.VITE_PRIVATE_MODE === 'true'
-let tokenPrive = null
-export function configurerAccesPrive(token) { tokenPrive = token || null }
-function modePrive() { return interfacePrivee || tokenPrive !== null }
-function headersAcces() {
-  return tokenPrive ? { Authorization: `Bearer ${tokenPrive}` } : {}
+const TOKEN_KEY='elevage_session_token'
+const legacyKeys=['elevage_cache','elevage_queue','user_id','elevage_token','elevage_access_token','elevage_session','access-token','token']
+let tokenPrive=null, rolePrive=null, generation=0, onExpired=()=>{}, mutations=0
+let controller=new AbortController()
+export const interfacePrivee=true
+function purgeLegacy(){
+ for(const name of ['localStorage','sessionStorage']) {
+  try { const storage=globalThis[name];for(const key of legacyKeys) storage?.removeItem(key) } catch { /* storage may be blocked by browser */ }
+ }
+ try{globalThis.localStorage?.removeItem(TOKEN_KEY)}catch{}
 }
-
-// Cache local pour le mode hors ligne
-const CACHE_KEY = 'elevage_cache'
-
-function lireCache() {
-  try {
-    return JSON.parse(localStorage.getItem(CACHE_KEY) || '{}')
-  } catch {
-    return {}
-  }
+export function lireJeton(){try{return globalThis.sessionStorage?.getItem(TOKEN_KEY)||null}catch{return null}}
+export function configurerAccesPrive(token,role=null){
+ generation++;controller.abort();controller=new AbortController();tokenPrive=typeof token==='string'&&token.trim()?token:null;rolePrive=role;purgeLegacy();
+ try{if(tokenPrive)globalThis.sessionStorage?.setItem(TOKEN_KEY,tokenPrive);else globalThis.sessionStorage?.removeItem(TOKEN_KEY)}catch{}
 }
-
-function ecrireCache(cle, valeur) {
-  try {
-    const cache = lireCache()
-    cache[cle] = { valeur, date: new Date().toISOString() }
-    localStorage.setItem(CACHE_KEY, JSON.stringify(cache))
-  } catch {
-    // Stockage indisponible — continuer sans cache
-  }
+export function configurerExpirationSession(handler){onExpired=typeof handler==='function'?handler:()=>{}}
+export function mutationEnCours(){return mutations>0}
+export function sessionValide(obj,requireToken=true){
+ const workspace=obj?.workspace, account=obj?.account
+ return !!(obj && (!requireToken||typeof obj.token==='string'&&obj.token.length>0) && account?.id!=null && typeof account.nom==='string' && typeof account.email==='string' && workspace?.id!=null && typeof workspace.nom==='string' && ['owner','viewer'].includes(workspace.role) && Array.isArray(obj.workspaces) && obj.workspaces.some(w=>String(w.id)===String(workspace.id)&&w.role===workspace.role) && obj.workspaces.every(w=>w?.id!=null&&typeof w.nom==='string'&&['owner','viewer'].includes(w.role)))
 }
-
-function lireDepuisCache(cle) {
-  try {
-    const cache = lireCache()
-    return cache[cle] || null
-  } catch {
-    return null
-  }
+function identifiantRequete(){return globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random().toString(36).slice(2)}`}
+const publicAuth=new Set(['/auth/login','/auth/register'])
+const viewerAuth=new Set(['/auth/logout','/auth/switch','/auth/invitations/accept'])
+const failure=(erreur,status=0,horsLigne=false)=>({data:null,erreur,status,horsLigne})
+async function request(chemin,method='GET',corps){
+ const open=method==='POST'&&publicAuth.has(chemin)
+ if(typeof chemin!=='string'||!chemin.startsWith('/')||chemin.startsWith('//'))return failure('Chemin invalide',400)
+ if(!open&&!tokenPrive)return failure('Connectez-vous à votre espace privé.',401)
+ if(method!=='GET'&&!open&&rolePrive!=='owner'&&!viewerAuth.has(chemin))return failure('Votre accès est en lecture seule.',403)
+ const before=generation, token=tokenPrive, signal=controller.signal
+ const requestSignal=chemin==='/auth/logout'&&typeof AbortSignal.any==='function'?AbortSignal.any([signal,AbortSignal.timeout(10000)]):signal
+ const headers={Accept:'application/json',...(!open&&token?{Authorization:`Bearer ${token}`}:{})}
+ const mutation=method!=='GET'&&!chemin.startsWith('/auth/')
+ if(method!=='GET'){headers['Content-Type']='application/json';headers['Idempotency-Key']=identifiantRequete()}
+ if(mutation)mutations++
+ try{
+  const res=await fetch(BASE+chemin,{method,headers,cache:'no-store',signal:requestSignal,...(method!=='GET'?{body:JSON.stringify(corps??{})}:{})})
+  const data=await res.json().catch(()=>null)
+  if(before!==generation)return failure('Espace changé. Actualisez les données.',409)
+  if(res.status===401&&!open){configurerAccesPrive(null);onExpired();return failure(data?.erreur||'Session expirée. Reconnectez-vous.',401)}
+  if(!res.ok)return failure(data?.erreur||data?.error||`Erreur ${res.status}`,res.status)
+  if(data===null&&res.status!==204)return failure('Réponse du serveur invalide.',502)
+  return {data,erreur:null,horsLigne:false,status:res.status}
+ }catch{
+  if(before!==generation)return failure('Espace changé. Actualisez les données.',409)
+  return failure(method==='GET'?'Impossible de contacter le serveur. Aucune donnée privée conservée hors connexion.':'Connexion interrompue : opération non confirmée. Vérifiez avant de réessayer.',0,true)
+ }finally{if(mutation)mutations--}
 }
-
-// Requêtes en attente (mode hors ligne)
-const FILE_ATTENTE_KEY = 'elevage_queue'
-
-export function lireFileAttente() {
-  try {
-    const file = JSON.parse(localStorage.getItem(FILE_ATTENTE_KEY) || '[]')
-    return Array.isArray(file) ? file : []
-  } catch {
-    return []
-  }
-}
-
-function ajouterFileAttente(requete) {
-  try {
-    const file = lireFileAttente()
-    file.push({ ...requete, id: requete.id || identifiantRequete(), userId: requete.userId || idUtilisateur() })
-    localStorage.setItem(FILE_ATTENTE_KEY, JSON.stringify(file))
-    return true
-  } catch { return false }
-}
-
-function identifiantRequete() {
-  return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`
-}
-
-export function viderFileAttente() {
-  try {
-    localStorage.removeItem(FILE_ATTENTE_KEY)
-  } catch {}
-}
-
-// GET avec cache hors ligne
-export async function get(chemin) {
-  const cle = 'get:' + chemin
-  try {
-    const res = await fetch(BASE + chemin, { headers: { 'X-User-ID': idUtilisateur(), ...headersAcces() } })
-    if (!res.ok) return { data:null, horsLigne:false, erreur: (await res.json().catch(() => ({}))).erreur || `HTTP ${res.status}` }
-    const data = await res.json()
-    if (!modePrive()) ecrireCache(cle, data)
-    return { data, horsLigne: false, erreur: null }
-  } catch {
-    const cached = modePrive() ? null : lireDepuisCache(cle)
-    if (cached) {
-      return { data: cached.valeur, horsLigne: true, dateCache: cached.date, erreur: null }
-    }
-    return { data: null, horsLigne: true, erreur: 'Impossible de contacter le serveur' }
-  }
-}
-
-// POST — si hors ligne, met en file d'attente
-export async function post(chemin, corps) {
-  const id = identifiantRequete()
-  const userId = idUtilisateur()
-  try {
-    const res = await fetch(BASE + chemin, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-User-ID': userId,
-        'Idempotency-Key': id,
-        ...headersAcces(),
-      },
-      body: JSON.stringify(corps),
-    })
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ erreur: 'Erreur serveur' }))
-      return { data: null, erreur: err.erreur || `Erreur ${res.status}`, horsLigne: false }
-    }
-    const data = await res.json()
-    return { data, erreur: null, horsLigne: false }
-  } catch {
-    if (modePrive()) return { data:null, erreur:'Connexion interrompue: opération non confirmée. Vérifiez avant de réessayer.', horsLigne:true }
-    if (!ajouterFileAttente({ chemin, corps, methode: 'POST', id, userId })) {
-      return { data:null, erreur:'Connexion interrompue et stockage local indisponible: opération non confirmée', horsLigne:true }
-    }
-    return {
-      data: null,
-      erreur: null,
-      horsLigne: true,
-      enAttente: true,
-      message: 'Enregistré — sera synchronisé dès que la connexion revient',
-    }
-  }
-}
-
-function idUtilisateur() {
-  try {
-    return localStorage.getItem('user_id') || '1'
-  } catch {
-    return '1'
-  }
-}
-
-export function setIdUtilisateur(id) {
-  try {
-    localStorage.setItem('user_id', String(id))
-  } catch {}
-}
-
-// Formater les centimes en dollars lisibles
-export function formatCts(cts) {
-  if (cts == null) return '—'
-  const dollars = cts / 100
-  return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'USD' }).format(dollars)
-}
-
-// Synchroniser la file d'attente quand le réseau revient
-let synchronisationEnCours = null
-
-export function synchroniser() {
-  if (modePrive()) return Promise.resolve({ synchronise:0, echecs:0 })
-  if (synchronisationEnCours) return synchronisationEnCours
-  synchronisationEnCours = synchroniserFile().finally(() => {
-    synchronisationEnCours = null
-  })
-  return synchronisationEnCours
-}
-
-async function synchroniserFile() {
-  const file = lireFileAttente()
-  if (file.length === 0) return { synchronise: 0, echecs: 0 }
-  // Les anciennes versions utilisaient Date.now(), qui pouvait créer deux IDs identiques.
-  const ids = new Set()
-  const requetes = file.map(req => {
-    const id = req.id != null && /^[A-Za-z0-9_-]{1,128}$/.test(String(req.id)) && !ids.has(String(req.id)) ? req.id : identifiantRequete()
-    ids.add(String(id))
-    return { ...req, id }
-  })
-  try {
-    localStorage.setItem(FILE_ATTENTE_KEY, JSON.stringify(requetes))
-  } catch {
-    return { synchronise: 0, echecs: file.length }
-  }
-  let synchronise = 0
-  let echecs = 0
-  const reussies = new Set()
-  for (const req of requetes) {
-    try {
-      const res = await fetch(BASE + req.chemin, {
-        method: req.methode || 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-User-ID': req.userId || idUtilisateur(), 'Idempotency-Key': String(req.id) },
-        body: JSON.stringify(req.corps),
-      })
-      if (res.ok) {
-        synchronise++
-        reussies.add(req.id)
-      } else echecs++
-    } catch {
-      echecs++
-    }
-  }
-  // Relire la file préserve aussi les opérations ajoutées pendant la synchronisation.
-  const restantes = lireFileAttente().filter(req => !reussies.has(req.id))
-  if (restantes.length === 0) viderFileAttente()
-  else localStorage.setItem(FILE_ATTENTE_KEY, JSON.stringify(restantes))
-  return { synchronise, echecs }
-}
-
-// Retry after reconnecting or starting the app. One shared in-flight attempt
-// avoids duplicate retries from multiple listeners.
-export function activerSynchronisation(cible = window, onResult = () => {}) {
-  const lancer = () => { synchroniser().then(onResult).catch(() => {}) }
-  cible.addEventListener('online', lancer)
-  lancer()
-  return () => cible.removeEventListener('online', lancer)
-}
+export const get=chemin=>request(chemin)
+export const post=(chemin,corps)=>request(chemin,'POST',corps)
+// Compatibility only: the private application never queues, caches, or replays transactions.
+export function lireFileAttente(){return []}
+export function viderFileAttente(){purgeLegacy()}
+export function synchroniser(){purgeLegacy();return Promise.resolve({synchronise:0,echecs:0})}
+export function activerSynchronisation(){purgeLegacy();return ()=>{}}
+export function formatCts(cts){if(cts==null)return '—';return new Intl.NumberFormat('fr-FR',{style:'currency',currency:'USD'}).format(cts/100)}

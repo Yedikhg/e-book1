@@ -280,3 +280,11 @@ svg{flex-shrink:0}
 .reports-table td{overflow-wrap:anywhere}
 .champ textarea{resize:vertical;min-height:75px}
 @media(max-width:800px){.suivi-tabs{display:flex}.suivi-tabs .pill{flex:1}.reports-table td{white-space:normal}}
+/* Account context uses the existing palette, typography and surface tokens. */
+.workspace-context{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap;margin:0 0 18px;padding:13px 16px;background:#fff;border:1px solid var(--bord);border-radius:12px}
+.workspace-context>div{display:flex;gap:10px;align-items:center;flex-wrap:wrap;min-width:0}
+.workspace-context strong{overflow-wrap:anywhere}
+.workspace-picker{display:flex;align-items:center;gap:8px;font-size:.84rem;color:var(--texte-secondaire, #52685a);flex-wrap:wrap}
+.workspace-picker select{max-width:min(300px,100%);padding:7px 10px;border:1px solid var(--bord);border-radius:7px;background:#fff;color:inherit;font:inherit}
+.invite-option{display:flex;align-items:center;gap:8px;margin:12px 0;font-size:.9rem}
+.invite-option input{width:17px;height:17px;accent-color:var(--vert,#236146)}

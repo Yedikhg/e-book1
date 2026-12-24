@@ -1,3 +1,4 @@
+import {useAuth} from '../context/AuthContext.jsx'
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { get, post, formatCts } from '../utils/api.js'
@@ -7,6 +8,7 @@ import { nombre } from '../utils/presentation.js'
 
 export function NouvelArrivage() {
   const navigate = useNavigate()
+  const {session}=useAuth()
   const [proprietaires, setProprietaires] = useState([])
   const [erreurProprietaires,setErreurProprietaires]=useState('')
   const [chargeProprietaires,setChargeProprietaires]=useState(true)
@@ -21,7 +23,7 @@ export function NouvelArrivage() {
 
   useEffect(() => {
     get('/proprietaires').then(({ data,erreur }) => {
-      if (data) setProprietaires(data)
+      if (data) {setProprietaires(data);if(session.workspace.proprietaire_id!=null&&data.some(p=>String(p.ID??p.id)===String(session.workspace.proprietaire_id)))setParts(p=>p.length===1&&!p[0].proprietaireId?[{...p[0],proprietaireId:String(session.workspace.proprietaire_id)}]:p)}
       if(erreur)setErreurProprietaires(erreur)
       setChargeProprietaires(false)
     })
@@ -89,7 +91,7 @@ export function NouvelArrivage() {
             <div className="champ"><label htmlFor="recu_le">Date d’arrivée</label><input id="recu_le" type="date" value={recuLe} onChange={e=>setRecuLe(e.target.value)} required/></div>
             <div className="champ"><label htmlFor="effectif">Effectif total (bêtes)</label><input id="effectif" type="number" min="1" value={effectif} onChange={e=>setEffectif(e.target.value)} placeholder="Ex. 100" inputMode="numeric" required/></div>
             <div className="champ"><label htmlFor="prix">Prix unitaire (USD)</label><input id="prix" type="number" min="0" step="0.01" value={prixUnit} onChange={e=>setPrixUnit(e.target.value)} placeholder="Ex. 1,50" inputMode="decimal" required/></div>
-            <div className="champ"><label htmlFor="notes">Note du lot <span className="small">(facultatif)</span></label><input id="notes" type="text" value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Ex. Lot fictif de décembre"/></div>
+            <div className="champ"><label htmlFor="notes">Note du lot <span className="small">(facultatif)</span></label><input id="notes" type="text" value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Ex. Lot de décembre"/></div>
           </div></div>
         </Panel>
         <Panel title="Répartition des propriétaires" subtitle="L’effectif réparti doit être égal à l’effectif reçu.">

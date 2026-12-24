@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/lib/pq"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -31,7 +32,7 @@ func TestPrivateByDefault(t *testing.T) {
 	}
 }
 func fixture(t *testing.T) (*Handler, *store.DB) { return fixtureDatabase(t, true) }
-func fixtureDatabase(t *testing.T, withLot bool) (*Handler, *store.DB) {
+func fixtureRaw(t *testing.T) (*Handler, *store.DB, string) {
 	t.Helper()
 	dsn := os.Getenv("ELEVAGE_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -49,7 +50,24 @@ func fixtureDatabase(t *testing.T, withLot bool) (*Handler, *store.DB) {
 	if _, err = root.Exec("CREATE SCHEMA " + schema); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { root.Exec("DROP SCHEMA " + schema + " CASCADE"); root.Close() })
+	t.Cleanup(func() {
+		rows, err := root.Query("SELECT schema_name FROM " + pq.QuoteIdentifier(schema) + ".exploitations")
+		if err == nil {
+			var names []string
+			for rows.Next() {
+				var name string
+				if rows.Scan(&name) == nil {
+					names = append(names, name)
+				}
+			}
+			rows.Close()
+			for _, name := range names {
+				root.Exec("DROP SCHEMA " + pq.QuoteIdentifier(name) + " CASCADE")
+			}
+		}
+		root.Exec("DROP SCHEMA " + schema + " CASCADE")
+		root.Close()
+	})
 	q := u.Query()
 	q.Set("search_path", schema)
 	u.RawQuery = q.Encode()
@@ -71,20 +89,53 @@ func fixtureDatabase(t *testing.T, withLot bool) (*Handler, *store.DB) {
 			t.Fatalf("%s: %v", f, err)
 		}
 	}
-	t.Setenv("ELEVAGE_DEMO", "true")
-	t.Setenv("ELEVAGE_ACCESS_TOKEN", "")
+	return New(service.New(db), slog.New(slog.NewTextHandler(io.Discard, nil))), db, u.String()
+}
+
+var fixtureTokens sync.Map
+
+func fixtureDatabase(t *testing.T, withLot bool) (*Handler, *store.DB) {
+	h, global, dsn := fixtureRaw(t)
+	a := registerAccount(t, h, "fixture@example.invalid", "")
+	fixtureTokens.Store(h, a.Token)
+	t.Cleanup(func() { fixtureTokens.Delete(h) })
+	var schema string
+	if err := global.DB().QueryRow("SELECT schema_name FROM exploitations WHERE id=$1", a.Workspace.ID).Scan(&schema); err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(dsn)
+	q := u.Query()
+	q.Set("search_path", schema)
+	u.RawQuery = q.Encode()
+	db, err := store.New(u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err = db.DB().Exec("INSERT INTO proprietaires(nom) VALUES('Deuxième propriétaire fictif')"); err != nil {
+		t.Fatal(err)
+	}
 	if withLot {
-		if _, err = db.DB().Exec("INSERT INTO arrivages (id,recu_le,effectif_initial,prix_unitaire_cts) VALUES(777,CURRENT_DATE,10,100); INSERT INTO parts VALUES(777,1,10)"); err != nil {
+		if _, err = db.DB().Exec("INSERT INTO arrivages(id,recu_le,effectif_initial,prix_unitaire_cts) VALUES(777,CURRENT_DATE,10,100); INSERT INTO parts VALUES(777,1,10)"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return New(service.New(db), slog.New(slog.NewTextHandler(io.Discard, nil))), db
+	return h, db
 }
+func fixtureToken(h *Handler) string {
+	v, _ := fixtureTokens.Load(h)
+	if v == nil {
+		return ""
+	}
+	return v.(string)
+}
+
 func postAPI(h *Handler, path, body, key string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("POST", path, strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Idempotency-Key", key)
+	r.Header.Set("Authorization", "Bearer "+fixtureToken(h))
 	h.Routes().ServeHTTP(w, r)
 	return w
 }
@@ -187,8 +238,8 @@ func TestConcurrentPayments(t *testing.T) {
 	}
 }
 func TestHealthDetectsDatabaseFailure(t *testing.T) {
-	h, db := fixture(t)
-	db.Close()
+	h, _ := fixture(t)
+	h.svc.Directory().Close()
 	w := httptest.NewRecorder()
 	h.Routes().ServeHTTP(w, httptest.NewRequest("GET", "/api/sante", nil))
 	if w.Code != 503 {
@@ -204,69 +255,51 @@ func TestCashSaleRecordsPayment(t *testing.T) {
 		t.Fatalf("cash due %d mode %s err %v", due, mode, err)
 	}
 }
-func TestDemoCannotChangePINOrSendPhone(t *testing.T) {
+
+func TestPINDisabledAndRealClientContact(t *testing.T) {
 	h, _ := fixture(t)
-	if w := postAPI(h, "/api/utilisateurs/moi/pin", `{"ancien_pin":"0000","nouveau_pin":"1111"}`, "pin"); w.Code != 403 {
-		t.Fatalf("demo PIN: %d", w.Code)
+	if w := postAPI(h, "/api/utilisateurs/moi/pin", `{"ancien_pin":"0000","nouveau_pin":"1111"}`, "pin"); w.Code != 404 {
+		t.Fatalf("legacy pin endpoint %d", w.Code)
 	}
-	if w := postAPI(h, "/api/clients", `{"nom":"Client fictif","telephone":"000000000"}`, "phone"); w.Code != 422 {
-		t.Fatalf("demo phone: %d", w.Code)
+	if w := postAPI(h, "/api/clients", `{"nom":"Client fictif","telephone":"000000000"}`, "phone"); w.Code != 201 {
+		t.Fatalf("private phone %d %s", w.Code, w.Body)
 	}
 }
 func TestPrivateTokenAndOrigin(t *testing.T) {
-	t.Setenv("ELEVAGE_DEMO", "false")
-	t.Setenv("ELEVAGE_ACCESS_TOKEN", strings.Repeat("a", 32))
-	h := New(nil, slog.New(slog.NewTextHandler(io.Discard, nil))).Routes()
+	h, _ := fixture(t)
 	for _, tc := range []struct {
 		token, origin, user string
 		status              int
 	}{
-		{"", "", "", 401},
-		{strings.Repeat("a", 32), "https://untrusted.invalid", "", 403},
-		{strings.Repeat("a", 32), "", "2", 401},
-		{strings.Repeat("a", 32), "", "1", 400}, // valid access reaches idempotency validation
+		{"", "", "", 401}, {"bad", "https://untrusted.invalid", "", 403}, {"bad", "", "2", 401}, {fixtureToken(h), "", "999", 400},
 	} {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest("POST", "/api/arrivages", strings.NewReader("{}"))
-		if tc.token != "" {
-			r.Header.Set("Authorization", "Bearer "+tc.token)
-		}
-		if tc.origin != "" {
-			r.Header.Set("Origin", tc.origin)
-		}
-		if tc.user != "" {
-			r.Header.Set("X-User-ID", tc.user)
-		}
-		h.ServeHTTP(w, r)
+		r.Header.Set("Authorization", "Bearer "+tc.token)
+		r.Header.Set("Origin", tc.origin)
+		r.Header.Set("X-User-ID", tc.user)
+		h.Routes().ServeHTTP(w, r)
 		if w.Code != tc.status {
-			t.Errorf("expected %d,got %d", tc.status, w.Code)
+			t.Errorf("want %d got %d", tc.status, w.Code)
 		}
 	}
 }
-
-func TestDemoSeedRefusesExistingUnmarkedData(t *testing.T) {
-	_, db := fixture(t)
-	if err := db.SeedDemo(context.Background()); err == nil {
-		t.Fatal("existing unmarked database was marked public")
-	}
-}
-func TestFreshDemoSeedSupportsReadAndWrite(t *testing.T) {
-	h, db := fixtureDatabase(t, false)
+func TestLegacyDataPreservedButInaccessible(t *testing.T) {
+	h, db, _ := fixtureRaw(t)
 	if err := db.SeedDemo(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SeedDemo(context.Background()); err != nil {
-		t.Fatal(err)
+	var n int
+	if err := db.DB().QueryRow("SELECT count(*) FROM arrivages").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("legacy fixture %d %v", n, err)
 	}
-	if err := db.VerifyDemo(context.Background()); err != nil {
-		t.Fatal(err)
+	a := registerAccount(t, h, "real@example.invalid", "")
+	w := requestAs(h, "GET", "/api/arrivages", "", a.Token, "")
+	if w.Code != 200 || w.Body.String() != "[]\n" {
+		t.Fatalf("legacy data leaked: %s", w.Body)
 	}
-	var stock, count int
-	if err := db.DB().QueryRow("SELECT COUNT(*),COALESCE(SUM(vivantes),0) FROM effectif_courant").Scan(&count, &stock); err != nil || count != 1 || stock != 96 {
-		t.Fatalf("demo seed count=%d stock=%d err=%v", count, stock, err)
-	}
-	if w := postAPI(h, "/api/arrivages/1/ventes", `{"nombre":2,"prix_unitaire_cts":100,"est_credit":false}`, "demo-write"); w.Code != 201 {
-		t.Fatalf("demo sale %d %s", w.Code, w.Body.String())
+	if err := db.DB().QueryRow("SELECT count(*) FROM arrivages").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("legacy mutated %d %v", n, err)
 	}
 }
 func TestInvalidInputRejectedWithoutSQLDetails(t *testing.T) {

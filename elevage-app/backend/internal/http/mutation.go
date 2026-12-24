@@ -36,7 +36,7 @@ func (w *memoResponse) Write(b []byte) (int, error) {
 }
 func (h *Handler) withMutation(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" {
+		if r.Method != "POST" || strings.HasPrefix(r.URL.Path, "/api/auth/") {
 			next.ServeHTTP(w, r)
 			return
 		}

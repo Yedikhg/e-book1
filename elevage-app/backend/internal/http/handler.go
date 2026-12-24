@@ -2,7 +2,6 @@ package http
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -13,21 +12,35 @@ import (
 	"time"
 
 	"github.com/yedikhg/elevage-app/internal/service"
+	"github.com/yedikhg/elevage-app/internal/store"
 )
 
 type Handler struct {
-	svc    *service.Service
-	logger *slog.Logger
-	demo   bool
-	token  string
+	svc       *service.Service
+	logger    *slog.Logger
+	limiter   authLimit
+	authSlots chan struct{}
 }
 
 func New(svc *service.Service, logger *slog.Logger) *Handler {
-	return &Handler{svc: svc, logger: logger, demo: os.Getenv("ELEVAGE_DEMO") == "true", token: os.Getenv("ELEVAGE_ACCESS_TOKEN")}
+	return &Handler{svc: svc, logger: logger, authSlots: make(chan struct{}, 4)}
 }
 
 func (h *Handler) Routes() http.Handler {
 	mux := http.NewServeMux()
+
+	// Auth and membership directory (no business data exposed).
+	mux.HandleFunc("POST /api/auth/register", h.register)
+	mux.HandleFunc("POST /api/auth/login", h.login)
+	mux.HandleFunc("GET /api/auth/me", h.me)
+	mux.HandleFunc("POST /api/auth/logout", h.logout)
+	mux.HandleFunc("POST /api/auth/switch", h.switchWorkspace)
+	mux.HandleFunc("GET /api/auth/invitations", h.invitations)
+	mux.HandleFunc("POST /api/auth/invitations", h.invite)
+	mux.HandleFunc("POST /api/auth/invitations/accept", h.accept)
+	mux.HandleFunc("POST /api/auth/invitations/{id}/revoke", h.revokeInvitation)
+	mux.HandleFunc("GET /api/auth/members", h.members)
+	mux.HandleFunc("POST /api/auth/members/{id}/revoke", h.revokeMember)
 
 	// Arrivages
 	mux.HandleFunc("GET /api/arrivages", h.listerArrivages)
@@ -61,8 +74,6 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("POST /api/proprietaires", h.creerProprietaire)
 	mux.HandleFunc("GET /api/clients", h.listerClients)
 	mux.HandleFunc("POST /api/clients", h.creerClient)
-	mux.HandleFunc("GET /api/utilisateurs", h.listerUtilisateurs)
-	mux.HandleFunc("POST /api/utilisateurs/moi/pin", h.changerPIN)
 
 	// Santé
 	mux.HandleFunc("GET /api/sante", func(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +117,7 @@ func idDepuisURL(r *http.Request, segment string) (int64, bool) {
 func idUtilisateur(r *http.Request) (int64, bool) {
 	s := r.Header.Get("X-User-ID")
 	if s == "" {
-		s = "1" // valeur par défaut pour faciliter les tests
+		return 0, false
 	}
 	id, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
 	return id, err == nil && id > 0
@@ -115,7 +126,8 @@ func idUtilisateur(r *http.Request) (int64, bool) {
 // codeErreurService traduit une erreur service en code HTTP.
 func codeErreurService(err error) int {
 	switch {
-	case errors.Is(err, service.ErrArrivageInconnu),
+	case errors.Is(err, store.ErrLotAbsent),
+		errors.Is(err, service.ErrArrivageInconnu),
 		errors.Is(err, service.ErrVenteIntrouvable),
 		errors.Is(err, service.ErrMouvementIntrouvable),
 		errors.Is(err, service.ErrUtilisateurInconnu):
@@ -167,32 +179,48 @@ func corsMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// Only an explicitly selected synthetic demo is public. Private mode uses a
-// single administrator access token supplied by the server configuration.
+// The business router cannot execute outside an authenticated tenant transaction.
 func (h *Handler) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/sante" && r.Method == "GET" {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.URL.Path == "/api/sante" && r.Method == "GET" || strings.HasPrefix(r.URL.Path, "/api/auth/") {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if !userHeaderValid(r) {
-			erreurJSON(w, 401, "utilisateur invalide")
+		t := token(r)
+		if t == "" || h.svc == nil {
+			erreurJSON(w, 401, "authentification requise")
 			return
 		}
-		if h.demo {
-			if r.URL.Path == "/api/utilisateurs" || r.URL.Path == "/api/utilisateurs/moi/pin" {
-				erreurJSON(w, 403, "gestion des utilisateurs indisponible dans la démonstration")
-				return
+		response := &memoResponse{h: make(http.Header)}
+		err := h.svc.Directory().Scope(r.Context(), t, func(ctx context.Context, a store.Auth) error {
+			if a.Workspace.Role != "owner" && r.Method != "GET" {
+				erreurJSON(response, 403, "Accès en lecture seule")
+				return errRollback
 			}
-		} else {
-			provided := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-			if len(h.token) < 32 || subtle.ConstantTimeCompare([]byte(provided), []byte(h.token)) != 1 || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
-				erreurJSON(w, 401, "authentification requise")
-				return
+			req := r.WithContext(ctx)
+			req.Header = req.Header.Clone()
+			req.Header.Set("X-User-ID", strconv.FormatInt(a.Workspace.Acteur, 10))
+			next.ServeHTTP(response, req)
+			if response.status >= 400 {
+				return errRollback
+			}
+			return nil
+		})
+		if err != nil && !errors.Is(err, errRollback) {
+			authError(h, w, err)
+			return
+		}
+		for k, vs := range response.Header() {
+			for _, v := range vs {
+				w.Header().Add(k, v)
 			}
 		}
-		r.Header.Set("X-User-ID", "1")
-		next.ServeHTTP(w, r)
+		if response.status == 0 {
+			response.status = 500
+		}
+		w.WriteHeader(response.status)
+		_, _ = w.Write(response.body.Bytes())
 	})
 }
 
