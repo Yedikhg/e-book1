@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sort"
 	"time"
 )
 
@@ -128,6 +129,7 @@ type PartEtat struct {
 }
 
 type MouvementResume struct {
+	ID     int64
 	Type   string
 	Date   time.Time
 	Nombre int
@@ -175,7 +177,7 @@ func (s *ArrivageStore) Etat(ctx context.Context, id int64) (*EtatArrivage, erro
 	rows, err := s.db.db.QueryContext(ctx, `
 		SELECT proprietaire_id, proprietaire_nom, part_initiale, vivantes_part
 		FROM repartition_par_part WHERE arrivage_id = $1
-		ORDER BY part_initiale DESC`, id)
+		ORDER BY part_initiale DESC, proprietaire_id ASC`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -188,9 +190,34 @@ func (s *ArrivageStore) Etat(ctx context.Context, id int64) (*EtatArrivage, erro
 		etat.Parts = append(etat.Parts, p)
 	}
 
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Conservons exactement le stock total : méthode des plus forts restes,
+	// égalités départagées par ID stable. Évite de perdre une bête par arrondi.
+	if etat.EffectifInitial > 0 && len(etat.Parts) > 0 {
+		reste := etat.Vivantes
+		indices := make([]int, len(etat.Parts))
+		for i, p := range etat.Parts {
+			indices[i] = i
+			reste -= p.Vivantes
+		}
+		sort.SliceStable(indices, func(i, j int) bool {
+			a, b := etat.Parts[indices[i]], etat.Parts[indices[j]]
+			ra := int64(a.PartInitiale) * int64(etat.Vivantes) % int64(etat.EffectifInitial)
+			rb := int64(b.PartInitiale) * int64(etat.Vivantes) % int64(etat.EffectifInitial)
+			if ra != rb {
+				return ra > rb
+			}
+			return a.ProprietaireID < b.ProprietaireID
+		})
+		for i := 0; i < reste && i < len(indices); i++ {
+			etat.Parts[indices[i]].Vivantes++
+		}
+	}
 	// Derniers mouvements (10 derniers)
 	mrows, err := s.db.db.QueryContext(ctx, `
-		SELECT type::text, survenu_le, nombre
+		SELECT id,type::text, survenu_le, nombre
 		FROM mouvements
 		WHERE arrivage_id = $1
 		  AND annule_id IS NULL
@@ -203,12 +230,15 @@ func (s *ArrivageStore) Etat(ctx context.Context, id int64) (*EtatArrivage, erro
 	defer mrows.Close()
 	for mrows.Next() {
 		var m MouvementResume
-		if err := mrows.Scan(&m.Type, &m.Date, &m.Nombre); err != nil {
+		if err := mrows.Scan(&m.ID, &m.Type, &m.Date, &m.Nombre); err != nil {
 			return nil, err
 		}
 		etat.DerniersMovts = append(etat.DerniersMovts, m)
 	}
 
+	if err := mrows.Err(); err != nil {
+		return nil, err
+	}
 	// Ventes à crédit avec solde restant
 	vrows, err := s.db.db.QueryContext(ctx, `
 		SELECT r.vente_id, COALESCE(c.nom, 'Inconnu'), r.total_cts, r.paye_cts, r.reste_cts
@@ -230,6 +260,9 @@ func (s *ArrivageStore) Etat(ctx context.Context, id int64) (*EtatArrivage, erro
 		etat.VentesCredit = append(etat.VentesCredit, vc)
 	}
 
+	if err := vrows.Err(); err != nil {
+		return nil, err
+	}
 	return &etat, nil
 }
 
