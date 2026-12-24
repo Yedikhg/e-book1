@@ -39,13 +39,15 @@ export function useArrivages() {
 export function useEtatArrivage(id) {
   const [etat, setEtat] = useState('chargement')
   const [donnees, setDonnees] = useState(null)
+  const [dateCache, setDateCache] = useState(null)
   const [horsLigne, setHorsLigne] = useState(false)
   const [messageErreur, setMessageErreur] = useState('')
 
   const charger = useCallback(async () => {
     if (!id) return
     setEtat('chargement')
-    const { data, horsLigne: hl, erreur } = await get(`/arrivages/${id}/etat`)
+    const { data, horsLigne: hl, dateCache: dc, erreur } = await get(`/arrivages/${id}/etat`)
+    setDateCache(dc || null)
     setHorsLigne(hl)
     if (erreur && !data) {
       setEtat('erreur')
@@ -65,5 +67,5 @@ export function useEtatArrivage(id) {
     charger()
   }, [charger])
 
-  return { etat, donnees, horsLigne, messageErreur, recharger: charger }
+  return { etat, donnees, horsLigne, dateCache, messageErreur, recharger: charger }
 }

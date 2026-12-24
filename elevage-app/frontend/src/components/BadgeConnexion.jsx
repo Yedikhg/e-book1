@@ -1,14 +1,6 @@
-export function BadgeConnexion({ horsLigne, dateCache }) {
-  if (!horsLigne) {
-    return <span className="badge ok">● Connecté</span>
-  }
-  const date = dateCache ? new Date(dateCache) : null
-  const heure = date
-    ? date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-    : null
-  return (
-    <span className="badge hors-ligne" title={date ? `Synchronisé le ${date.toLocaleDateString('fr-FR')} à ${heure}` : ''}>
-      ○ Hors ligne{heure ? ` · synchro ${heure}` : ''}
-    </span>
-  )
+import { connectionPresentation } from '../utils/presentation.js'
+export function BadgeConnexion({ etat='rempli', horsLigne, dateCache }) {
+  const {label,variant}=connectionPresentation({etat,horsLigne,dateCache})
+  const time = dateCache ? new Date(dateCache).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}) : ''
+  return <span className={'badge connection '+variant} title={time && variant==='warning' ? 'Dernière synchronisation : '+time : undefined}><span className="status-dot" aria-hidden="true"/>{label}{variant==='warning'&&time ? ' · '+time : ''}</span>
 }
