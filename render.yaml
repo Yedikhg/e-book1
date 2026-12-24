@@ -7,12 +7,10 @@ services:
     rootDir: elevage-app/backend
     region: frankfurt
     plan: free
-    buildCommand: mkdir -p bin && go build -o bin/migrate ./cmd/migrate && go build -o bin/seed-demo ./cmd/seed-demo && go build -o bin/api ./cmd/api
-    startCommand: ./bin/migrate && ./bin/seed-demo && ./bin/api
+    buildCommand: mkdir -p bin && go build -o bin/migrate ./cmd/migrate && go build -o bin/api ./cmd/api
+    startCommand: ./bin/migrate && ./bin/api
     healthCheckPath: /api/sante
     autoDeployTrigger: commit
     envVars:
       - key: DATABASE_URL
         sync: false
-      - key: ELEVAGE_DEMO
-        value: "true"

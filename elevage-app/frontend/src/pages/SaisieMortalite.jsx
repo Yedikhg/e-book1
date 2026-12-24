@@ -27,7 +27,7 @@ export function SaisieMortalite() {
     const {erreur:err,horsLigne:hl,message}=await post(`/arrivages/${id}/mortalites`,{nombre:quantite})
     setEnvoi(false)
     if(err){setErreur(err);return}
-    setSucces(hl?(message||'Opération en attente de synchronisation'):'Mortalité enregistrée.')
+    setSucces('Mortalité enregistrée.')
     setTimeout(()=>navigate(back.to,{replace:true}),1200)
   }
   const status=<BadgeConnexion etat={etat} horsLigne={horsLigne} dateCache={dateCache}/>

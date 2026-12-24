@@ -46,7 +46,7 @@ func (s *UtilisateurStore) PinHash(ctx context.Context, id int64) (string, error
 }
 
 func (s *UtilisateurStore) Lister(ctx context.Context) ([]Utilisateur, error) {
-	rows, err := s.db.db.QueryContext(ctx, `SELECT id, nom, cree_le FROM utilisateurs ORDER BY id`)
+	rows, err := s.db.writer(ctx).QueryContext(ctx, `SELECT id, nom, cree_le FROM utilisateurs ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}

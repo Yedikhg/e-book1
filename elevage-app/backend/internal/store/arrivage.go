@@ -76,7 +76,7 @@ func (s *ArrivageStore) Creer(ctx context.Context, tx *sql.Tx, a NouvelArrivage)
 }
 
 func (s *ArrivageStore) ListerActifs(ctx context.Context) ([]Arrivage, error) {
-	rows, err := s.db.db.QueryContext(ctx, `
+	rows, err := s.db.writer(ctx).QueryContext(ctx, `
 		SELECT a.id, a.recu_le, a.effectif_initial, a.prix_unitaire_cts,
 		       COALESCE(a.notes, ''), a.cree_le, ec.vivantes
 		FROM arrivages a
@@ -146,7 +146,7 @@ type VenteCredit struct {
 func (s *ArrivageStore) Etat(ctx context.Context, id int64) (*EtatArrivage, error) {
 	var etat EtatArrivage
 
-	err := s.db.db.QueryRowContext(ctx, `
+	err := s.db.writer(ctx).QueryRowContext(ctx, `
 		SELECT a.id, a.recu_le, a.effectif_initial,
 		       ec.vivantes,
 		       ct.cout_total_cts,
@@ -160,7 +160,7 @@ func (s *ArrivageStore) Etat(ctx context.Context, id int64) (*EtatArrivage, erro
 		WHERE a.id = $1`, id,
 	).Scan(&etat.ArrivageID, &etat.RecuLe, &etat.EffectifInitial, &etat.Vivantes, &etat.CoutTotalCts, &etat.Mortalites)
 	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("arrivage %d introuvable", id)
+		return nil, ErrLotAbsent
 	}
 	if err != nil {
 		return nil, err
@@ -174,7 +174,7 @@ func (s *ArrivageStore) Etat(ctx context.Context, id int64) (*EtatArrivage, erro
 	etat.ValeurParBeteCts = valeur
 
 	// Répartition par part
-	rows, err := s.db.db.QueryContext(ctx, `
+	rows, err := s.db.writer(ctx).QueryContext(ctx, `
 		SELECT proprietaire_id, proprietaire_nom, part_initiale, vivantes_part
 		FROM repartition_par_part WHERE arrivage_id = $1
 		ORDER BY part_initiale DESC, proprietaire_id ASC`, id)
@@ -216,7 +216,7 @@ func (s *ArrivageStore) Etat(ctx context.Context, id int64) (*EtatArrivage, erro
 		}
 	}
 	// Derniers mouvements (10 derniers)
-	mrows, err := s.db.db.QueryContext(ctx, `
+	mrows, err := s.db.writer(ctx).QueryContext(ctx, `
 		SELECT id,type::text, survenu_le, nombre
 		FROM mouvements
 		WHERE arrivage_id = $1
@@ -240,7 +240,7 @@ func (s *ArrivageStore) Etat(ctx context.Context, id int64) (*EtatArrivage, erro
 		return nil, err
 	}
 	// Ventes à crédit avec solde restant
-	vrows, err := s.db.db.QueryContext(ctx, `
+	vrows, err := s.db.writer(ctx).QueryContext(ctx, `
 		SELECT r.vente_id, COALESCE(c.nom, 'Inconnu'), r.total_cts, r.paye_cts, r.reste_cts
 		FROM reste_a_payer r
 		JOIN ventes v ON v.id = r.vente_id
@@ -278,7 +278,7 @@ func (s *ArrivageStore) valeurParBete(ctx context.Context, arrivageID int64) (in
 	// Récupérer l'effectif initial et le prix d'achat.
 	var effectifInitial int
 	var prixUnitaireCts int64
-	err := s.db.db.QueryRowContext(ctx,
+	err := s.db.writer(ctx).QueryRowContext(ctx,
 		`SELECT effectif_initial, prix_unitaire_cts FROM arrivages WHERE id = $1`, arrivageID,
 	).Scan(&effectifInitial, &prixUnitaireCts)
 	if err != nil {
@@ -294,7 +294,7 @@ func (s *ArrivageStore) valeurParBete(ctx context.Context, arrivageID int64) (in
 	}
 
 	// Construire un journal d'événements triés par date.
-	rows, err := s.db.db.QueryContext(ctx, `
+	rows, err := s.db.writer(ctx).QueryContext(ctx, `
 		SELECT survenu_le::date AS date, SUM(nombre) AS total_morts
 		FROM mouvements
 		WHERE arrivage_id = $1
@@ -318,7 +318,7 @@ func (s *ArrivageStore) valeurParBete(ctx context.Context, arrivageID int64) (in
 		mortalitesParDate[date] = total
 	}
 
-	drows, err := s.db.db.QueryContext(ctx, `
+	drows, err := s.db.writer(ctx).QueryContext(ctx, `
 		SELECT engagee_le, SUM(montant_cts)
 		FROM depenses WHERE arrivage_id = $1
 		GROUP BY engagee_le ORDER BY engagee_le`, arrivageID)

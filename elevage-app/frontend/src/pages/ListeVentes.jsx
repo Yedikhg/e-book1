@@ -1,3 +1,4 @@
+import {useAuth} from '../context/AuthContext.jsx'
 import { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { get, formatCts } from '../utils/api.js'
@@ -7,6 +8,7 @@ import { PageHeader, Panel, Stat, Icon, EmptyState, ErrorState } from '../compon
 import { salesSummary, saleStatus, dateFr, nombre } from '../utils/presentation.js'
 
 export function ListeVentes() {
+ const {owner}=useAuth()
   const [ventes, setVentes] = useState([])
   const [etat,setEtat]=useState('chargement')
   const [erreur,setErreur]=useState('')
@@ -26,7 +28,7 @@ export function ListeVentes() {
   const disponible=etat==='rempli'||etat==='hors_ligne'
   const filtrees=ventes.filter(v=>filtre==='toutes'||(filtre==='impayees'?(v.ResteCts??v.reste_cts??0)>0:(v.ResteCts??v.reste_cts??0)<=0))
   return <div className="page">
-    <PageHeader title="Ventes & créances" subtitle="Suivez les ventes, les encaissements et les soldes de vos clients." status={<BadgeConnexion etat={etat} horsLigne={horsLigne} dateCache={dateCache}/>} action={<Link className="btn-principal" to="/"><Icon name="plus" size={18}/>Nouvelle vente</Link>}/>
+    <PageHeader title="Ventes & créances" subtitle="Suivez les ventes, les encaissements et les soldes de vos clients." status={<BadgeConnexion etat={etat} horsLigne={horsLigne} dateCache={dateCache}/>} action={owner&&<Link className="btn-principal" to="/"><Icon name="plus" size={18}/>Nouvelle vente</Link>}/>
     <div className="stat-grid">
       <Stat label="Montant des ventes" value={disponible?formatCts(summary.total):'—'} detail={disponible?`${nombre(summary.count)} vente(s) enregistrée(s)`:'Toutes les ventes'} icon="sales"/>
       <Stat label="Déjà encaissé" value={disponible?formatCts(summary.paid):'—'} detail="Paiements confirmés" icon="wallet" kind="primary"/>
@@ -53,7 +55,7 @@ export function ListeVentes() {
               <td data-label="Montant" className="right numeric"><strong>{formatCts(v.TotalCts??v.total_cts)}</strong></td>
               <td data-label="Solde" className={'right numeric '+(due>0?'text-warning':'text-green')}>{formatCts(due)}</td>
               <td data-label="Statut"><span className={'badge '+(due>0?'warning':'success')}>{status}</span></td>
-              <td className="actions-cell">{due>0?<Link className="btn-secondaire btn-small" to={`/ventes/${id}/paiement`}><Icon name="wallet" size={16}/>Encaisser</Link>:<span className="small"><Icon name="check" size={15}/> Réglée</span>}</td>
+              <td className="actions-cell">{due>0?(owner?<Link className="btn-secondaire btn-small" to={`/ventes/${id}/paiement`}><Icon name="wallet" size={16}/>Encaisser</Link>:<span className="small">En attente</span>):<span className="small"><Icon name="check" size={15}/> Réglée</span>}</td>
             </tr>
           })}</tbody>
         </table></div>}

@@ -1,3 +1,4 @@
+import {useAuth} from '../context/AuthContext.jsx'
 import {useState} from 'react'
 import {useParams,Link} from 'react-router-dom'
 import {useRegistre} from '../hooks/useRegistre.js'
@@ -11,6 +12,7 @@ const categories={aliment:'Alimentation',soins:'Soins et pharmacie',eau_energie:
 const today=()=>new Date().toISOString().slice(0,10)
 const fresh=()=>({date:today(),categorie:'aliment',libelle:'',montant:'',aliment:'',poids:'',soins:'',observations:'',type:'don',nombre:''})
 export function SuiviLot(){
+ const {owner}=useAuth()
  const {id}=useParams()
  const lot=useEtatArrivage(id), dep=useRegistre('/arrivages/'+id+'/depenses'), journal=useRegistre('/arrivages/'+id+'/journal')
  const [tab,setTab]=useState('conduite'), [form,setForm]=useState(fresh),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
@@ -20,7 +22,7 @@ export function SuiviLot(){
  const available=lot.etat==='rempli'||lot.etat==='hors_ligne'
  const switchTab=t=>{setTab(t);setForm(fresh());setError('');setNotice('')}
  async function save(e){
-  e.preventDefault();setBusy(true);setError('');setNotice('')
+  e.preventDefault();if(!owner)return;setBusy(true);setError('');setNotice('')
   try{
    let suffix,body
    if(tab==='conduite'){
@@ -34,9 +36,9 @@ export function SuiviLot(){
    }
    const r=await post('/arrivages/'+id+'/'+suffix,body)
    if(r.erreur){setError(r.erreur);return}
-   setNotice(r.enAttente?'Opération en attente de synchronisation. Les chiffres restent inchangés.':'Opération enregistrée.')
+   setNotice('Opération enregistrée.')
    setForm(fresh())
-   if(!r.enAttente){lot.recharger();dep.recharger();journal.recharger()}
+   lot.recharger();dep.recharger();journal.recharger()
   }finally{setBusy(false)}
  }
  const depOK=dep.etat==='rempli'||dep.etat==='hors_ligne', journalOK=journal.etat==='rempli'||journal.etat==='hors_ligne'
@@ -52,10 +54,10 @@ export function SuiviLot(){
  <Stat label="Dernier poids moyen" value={journalOK&&poids?nombre(poids)+' g':'—'} detail="Dernière mesure saisie" icon="chart"/>
  <Stat label="Dépenses" value={depOK?formatCts(totalDep):'—'} detail="Hors coût d’achat des bêtes" icon="wallet" kind="primary"/>
  </div>
- {(lot.horsLigne||dep.horsLigne||journal.horsLigne)&&<p className="demo-banner">Certaines données proviennent du cache hors ligne. Vérifiez après synchronisation.</p>}
+ {(lot.horsLigne||dep.horsLigne||journal.horsLigne)&&<p className="demo-banner">Connexion interrompue. Les données privées ne sont pas disponibles hors connexion.</p>}
  <div className="pills suivi-tabs">{[['conduite','Journal quotidien'],['depenses','Dépenses'],['sorties','Autres sorties']].map(([key,label])=><button className={'pill '+(tab===key?'active':'')} key={key} aria-pressed={tab===key} onClick={()=>switchTab(key)}>{label}</button>)}</div>
- <div className="form-layout">
- <Panel title={tab==='conduite'?'Nouvelle entrée du journal':tab==='depenses'?'Nouvelle dépense':'Don ou consommation'} subtitle={tab==='conduite'?'Enregistrez ce qui a été observé ou réellement distribué.':tab==='depenses'?'Saisissez une charge réellement engagée.':'Retirez les bêtes du stock sans créer de vente.'}>
+ <div className={owner?"form-layout":""}>
+ {owner&&<Panel title={tab==='conduite'?'Nouvelle entrée du journal':tab==='depenses'?'Nouvelle dépense':'Don ou consommation'} subtitle={tab==='conduite'?'Enregistrez ce qui a été observé ou réellement distribué.':tab==='depenses'?'Saisissez une charge réellement engagée.':'Retirez les bêtes du stock sans créer de vente.'}>
  <form onSubmit={save}><div className="panel-body">
  <div className="champ"><label htmlFor="suivi-date">Date</label><input id="suivi-date" type="date" min={dateMin} max={today()} required value={form.date} onChange={e=>set('date',e.target.value)}/></div>
  {tab==='conduite'?<>
@@ -71,7 +73,7 @@ export function SuiviLot(){
  <div className="champ"><label htmlFor="exit-count">Nombre de bêtes</label><input id="exit-count" type="number" required min="1" max={vivantes} step="1" value={form.nombre} onChange={e=>set('nombre',e.target.value)}/><small className="field-help">{nombre(vivantes??0)} bêtes disponibles.</small></div></>}
  <FormError message={error}/>{notice&&<div role="status" className="notice-success">{notice}</div>}
  </div><div className="form-footer"><button className="btn-principal" disabled={busy||(tab==='sorties'&&vivantes<=0)} type="submit">{busy?'Enregistrement…':'Enregistrer'}</button></div></form>
- </Panel>
+ </Panel>}
  <div className="form-side">
  {tab==='conduite'?<Panel title="Historique du journal">{status(journal)||(journal.data.length===0?<EmptyState title="Aucune entrée"/>:<div className="movement-list">{journal.data.map(j=><article className="suivi-entry" key={j.id}><strong>{dateFr(j.date,true)}</strong><div className="suivi-tags">{j.aliment_g>0&&<span className="badge neutral">{nombre(j.aliment_g/1000)} kg</span>}{j.poids_moyen_g>0&&<span className="badge success">{nombre(j.poids_moyen_g)} g</span>}</div>{j.soins&&<p><b>Soins :</b> {j.soins}</p>}{j.observations&&<p>{j.observations}</p>}</article>)}</div>)}</Panel>:tab==='depenses'?<Panel title="Dépenses enregistrées">{status(dep)||(dep.data.length===0?<EmptyState title="Aucune dépense"/>:<div className="movement-list">{dep.data.map(d=><div className="mouvement-ligne" key={d.id}><div><strong>{d.libelle}</strong><p className="small">{dateFr(d.date)} · {categories[d.categorie]??d.categorie}</p></div><b className="numeric">{formatCts(d.montant_cts)}</b></div>)}</div>)}</Panel>:<Panel title="Stock disponible"><div className="panel-body"><strong className="stat-value">{nombre(vivantes??0)}</strong><p className="small">Bêtes vivantes. Les dons et consommations sont enregistrés dans le journal des mouvements et ne créent aucun chiffre d’affaires.</p><Link className="btn-secondaire" style={{marginTop:16}} to={'/arrivages/'+id}>Voir les mouvements</Link></div></Panel>}
  </div>

@@ -20,7 +20,7 @@ func NewProprietaireStore(db *DB) *ProprietaireStore {
 }
 
 func (s *ProprietaireStore) Lister(ctx context.Context) ([]Proprietaire, error) {
-	rows, err := s.db.db.QueryContext(ctx, `SELECT id, nom, cree_le FROM proprietaires ORDER BY nom`)
+	rows, err := s.db.writer(ctx).QueryContext(ctx, `SELECT id, nom, cree_le FROM proprietaires ORDER BY nom`)
 	if err != nil {
 		return nil, err
 	}
