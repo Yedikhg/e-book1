@@ -63,6 +63,10 @@ func (h *Handler) creerClient(w http.ResponseWriter, r *http.Request) {
 		erreurJSON(w, http.StatusBadRequest, "nom requis")
 		return
 	}
+	if h.demo && req.Telephone != "" {
+		erreurJSON(w, http.StatusUnprocessableEntity, "aucun téléphone dans la démonstration")
+		return
+	}
 	id, err := h.svc.CreerClient(r.Context(), req.Nom, req.Telephone)
 	if err != nil {
 		erreurJSON(w, http.StatusInternalServerError, "erreur interne")
@@ -106,7 +110,7 @@ func (h *Handler) changerPIN(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.svc.ChangerPIN(r.Context(), userID, req.AncienPIN, req.NouveauPIN); err != nil {
-		erreurJSON(w, codeErreurService(err), err.Error())
+		h.erreurService(w, err)
 		return
 	}
 	repondreJSON(w, http.StatusOK, map[string]string{"statut": "ok"})

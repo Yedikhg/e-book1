@@ -111,7 +111,7 @@ export function EnregistrerVente() {
         <div className="champ" style={{ flexDirection: 'row', alignItems: 'center', gap: '0.75rem' }}>
           <input id="credit" type="checkbox" checked={estCredit} onChange={e => setEstCredit(e.target.checked)}
             style={{ width: '1.25rem', height: '1.25rem', flexShrink: 0 }} />
-          <label htmlFor="credit" style={{ marginBottom: 0 }}>Vente à crédit (paiement différé)</label>
+          <label htmlFor="credit" style={{ marginBottom: 0 }}>Vente à crédit (sinon règlement immédiat en espèces)</label>
         </div>
 
         {estCredit && (

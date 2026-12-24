@@ -67,7 +67,7 @@ func (h *Handler) creerArrivage(w http.ResponseWriter, r *http.Request) {
 		Parts:           parts,
 	})
 	if err != nil {
-		erreurJSON(w, codeErreurService(err), err.Error())
+		h.erreurService(w, err)
 		return
 	}
 	repondreJSON(w, http.StatusCreated, map[string]int64{"id": id})
@@ -81,7 +81,7 @@ func (h *Handler) etatArrivage(w http.ResponseWriter, r *http.Request) {
 	}
 	etat, err := h.svc.EtatArrivage(r.Context(), id)
 	if err != nil {
-		erreurJSON(w, codeErreurService(err), err.Error())
+		h.erreurService(w, err)
 		return
 	}
 	repondreJSON(w, http.StatusOK, etat)

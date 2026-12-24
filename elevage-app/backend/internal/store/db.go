@@ -29,7 +29,12 @@ func (d *DB) Close() error {
 
 // Tx exécute fn dans une transaction. Si fn retourne une erreur, la transaction
 // est annulée ; sinon elle est validée.
+type txKey struct{}
+
 func (d *DB) Tx(ctx context.Context, fn func(*sql.Tx) error) error {
+	if tx, ok := ctx.Value(txKey{}).(*sql.Tx); ok {
+		return fn(tx)
+	}
 	tx, err := d.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("début transaction: %w", err)
@@ -42,5 +47,24 @@ func (d *DB) Tx(ctx context.Context, fn func(*sql.Tx) error) error {
 }
 
 func (d *DB) DB() *sql.DB {
+	return d.db
+}
+
+// Mutation performs every write, including the replay receipt, in one transaction.
+func (d *DB) Mutation(ctx context.Context, fn func(context.Context, *sql.Tx) error) error {
+	return d.Tx(ctx, func(tx *sql.Tx) error {
+		return fn(context.WithValue(ctx, txKey{}, tx), tx)
+	})
+}
+
+type queryer interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func (d *DB) writer(ctx context.Context) queryer {
+	if tx, ok := ctx.Value(txKey{}).(*sql.Tx); ok {
+		return tx
+	}
 	return d.db
 }
